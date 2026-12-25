@@ -285,7 +285,7 @@ func test_value_count_limit_bounds_allocation() -> void:
 	# The count is checked before the array is allocated: a claim of 4 billion elements fails at once.
 	var claim := PackedByteArray([1, 4, RSaveCodec.T_ARRAY, 255, 255, 255, 255])
 	claim.resize(claim.size() + 64)
-	codec.max_values = 4_000_000
+	codec.max_values = 1_000_000
 	codec.from_binary(claim)
 	ok(codec.error != RSaveError.Code.OK, "a 4-billion element claim is refused (%s)" % RSaveError.name_of(codec.error))
 

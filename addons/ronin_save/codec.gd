@@ -127,9 +127,11 @@ class JsonNumber:
 ## itself is caught by this limit too. Values above 250 count as 250: GDScript's call stack allows
 ## 1024 frames and each level of nesting uses up to three.
 var max_depth: int = 64
-## Most values (each element of an Array or Dictionary, each key, each scalar) one decode may produce.
-## A packed array counts as one value. Bounds the memory a hostile file can make the decoder allocate.
-var max_values: int = 4_000_000
+## Most values one encode may write or one decode may produce: each scalar, each Array element, each
+## Dictionary key and value, and each string of a PackedStringArray; other packed arrays count as one.
+## It bounds the memory a hostile file can make the decoder allocate, and an encode over it fails, so
+## that whatever is written can be read back with the same limit.
+var max_values: int = 1_000_000
 ## [enum RSaveError.Code] of the last operation, 0 on success.
 var error: int = RSaveError.Code.OK
 ## Where and why the last operation failed, for developers ("data.player.weapon: an Object (Node)...").
@@ -193,6 +195,9 @@ func _from_binary() -> Variant:
 func _write_value(buf: StreamPeerBuffer, v: Variant, depth: int) -> bool:
 	if depth > _depth_limit:
 		return _fail(RSaveError.Code.TOO_DEEP, "nested deeper than %d levels, or the data contains itself" % max_depth)
+	_values += 1
+	if _values > max_values:
+		return _count_written(0)
 	var t := typeof(v)
 	match t:
 		TYPE_NIL:
@@ -246,6 +251,8 @@ func _write_value(buf: StreamPeerBuffer, v: Variant, depth: int) -> bool:
 			buf.put_data(a.to_byte_array())
 		TYPE_PACKED_STRING_ARRAY:
 			var a: PackedStringArray = v
+			if not _count_written(a.size()):
+				return false
 			buf.put_u8(T_PACKED_STRING)
 			buf.put_u32(a.size())
 			for i in a.size():
@@ -585,7 +592,14 @@ func to_json(value: Variant, indent: String = "\t") -> String:
 		_finish_error()
 		return ""
 	var doc := {"ronin_save_json": JSON_VERSION, "real_width": REAL_WIDTH, "value": tree}
-	return _print(doc, indent, 0)
+	var text := _print(doc, indent, 0)
+	# from_json refuses a text with more commas and brackets than max_values before parsing it; refuse it
+	# here too, so that a document this writes can always be read back.
+	if text.count(",") + text.count("[") + text.count("{") > max_values:
+		_fail(RSaveError.Code.TOO_LARGE, "the JSON form needs more than %d commas and brackets (RSaveLimits.max_values), more than a load accepts" % max_values)
+		_finish_error()
+		return ""
+	return text
 
 
 ## Decode the JSON form. Returns null and sets [member error] on any problem; never prints.
@@ -624,6 +638,10 @@ func _from_json(text: String) -> Variant:
 func _jput(v: Variant, depth: int) -> Variant:
 	if depth > _depth_limit:
 		_fail(RSaveError.Code.TOO_DEEP, "nested deeper than %d levels, or the data contains itself" % max_depth)
+		return null
+	_values += 1
+	if _values > max_values:
+		_count_written(0)
 		return null
 	var t := typeof(v)
 	match t:
@@ -699,6 +717,8 @@ func _jput(v: Variant, depth: int) -> Variant:
 			return {_name_of_type[t]: items}
 		TYPE_PACKED_STRING_ARRAY:
 			var a: PackedStringArray = v
+			if not _count_written(a.size()):
+				return null
 			for i in a.size():
 				if not _jtext_ok(a[i]):
 					_segments.append("[%d]" % i)
@@ -751,7 +771,7 @@ func _jput_dictionary(d: Dictionary, depth: int) -> Variant:
 		var bare := not d.is_typed() and not (d.size() == 1 and _is_tag(str(d.keys()[0])))
 		var body := {}
 		for k: String in d:
-			if not _jtext_ok(k):
+			if not _jtext_ok(k) or not _count_written(1):
 				_segments.append("{key %s}" % _short(k))
 				return null
 			body[k] = _jput(d[k], depth + 1)
@@ -1441,6 +1461,15 @@ func _begin() -> void:
 	_reason = ""
 	_segments.clear()
 	_values = 0
+
+
+## Count n values written, as a load counts them. Saving refuses data that a load with the same
+## max_values would refuse, so that every save can be read back.
+func _count_written(n: int) -> bool:
+	if _values > max_values or n > max_values - _values:
+		return _fail(RSaveError.Code.TOO_LARGE, "the data holds more than %d values (RSaveLimits.max_values), more than a load accepts" % max_values)
+	_values += n
+	return true
 
 
 func _fail(code: int, reason: String) -> bool:

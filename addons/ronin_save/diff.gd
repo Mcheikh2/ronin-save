@@ -8,9 +8,10 @@ extends RefCounted
 
 
 ## True when both values encode to the same bytes in the binary form. Values that cannot be saved
-## (Objects, Callables...) are never equal.
+## (Objects, Callables...) are never equal. The comparison has no value-count limit.
 static func equal(a: Variant, b: Variant) -> bool:
 	var codec := RSaveCodec.new()
+	codec.max_values = 1 << 62
 	var ea := codec.to_binary(a)
 	if codec.error != RSaveError.Code.OK:
 		return false

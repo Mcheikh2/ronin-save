@@ -73,6 +73,46 @@ func test_data_that_breaks_the_schema_or_cannot_be_saved_is_refused() -> void:
 	ok(read(store.slot_path("slot")) == before, "the slot's file is untouched by refused saves")
 
 
+func test_a_save_that_a_load_would_refuse_is_never_written() -> void:
+	# The limits of a load also apply when saving, so a game can never write a save that the same store
+	# then refuses to read.
+	var store := make_store()
+	store.schema = null
+	store.save_slot("slot", {"items": [1, 2, 3]})
+	var before := read(store.slot_path("slot"))
+	store.limits.max_values = 1000
+	var many: Array = []
+	many.resize(2000)
+	for encoding in [RSaveContainer.Encoding.BINARY, RSaveContainer.Encoding.JSON]:
+		store.encoding = encoding
+		var r := store.save_slot("slot", {"items": many})
+		code(r.error, RSaveError.Code.TOO_LARGE, "%s: 2,000 values over a limit of 1,000" % RSaveContainer.encoding_name(encoding))
+	var names := PackedStringArray()
+	names.resize(1500)
+	store.encoding = RSaveContainer.Encoding.BINARY
+	code(store.save_slot("slot", {"names": names}).error, RSaveError.Code.TOO_LARGE, "each string of a PackedStringArray counts")
+	# The JSON form is also bounded by its commas and brackets, which a load counts before parsing:
+	# 300 Vector2i are about 300 values but about 1,200 commas and brackets.
+	var cells: Array = []
+	for i in 300:
+		cells.append(Vector2i(i, i))
+	store.encoding = RSaveContainer.Encoding.JSON
+	code(store.save_slot("slot", {"cells": cells}).error, RSaveError.Code.TOO_LARGE, "the JSON form's commas and brackets are counted too")
+	ok(read(store.slot_path("slot")) == before, "the slot's file is untouched by refused saves")
+	store.limits.max_depth = 4
+	store.encoding = RSaveContainer.Encoding.BINARY
+	code(store.save_slot("slot", {"a": {"b": {"c": {"d": {"e": 1}}}}}).error, RSaveError.Code.TOO_DEEP, "nesting over max_depth")
+	# Data under the limits saves and loads back in both forms.
+	store.limits.max_depth = 64
+	var fits: Array = []
+	fits.resize(900)
+	for encoding in [RSaveContainer.Encoding.BINARY, RSaveContainer.Encoding.JSON]:
+		store.encoding = encoding
+		var saved := store.save_slot("fits-%d" % encoding, {"items": fits})
+		var back := store.load_slot("fits-%d" % encoding)
+		ok(saved.ok and back.ok and exact(back.data, {"items": fits}), "%s: 900 values save and load under a limit of 1,000" % RSaveContainer.encoding_name(encoding))
+
+
 func test_autosaves_rotate_and_never_touch_manual_slots() -> void:
 	var store := make_store()
 	store.autosave_count = 3

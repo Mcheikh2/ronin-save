@@ -1,0 +1,10 @@
+Ronin Save worst-case loads - Godot 4.5.1-stable (official) - Windows - 2026-12-25 14:53:54
+Default limits: file 64 MiB, payload 32 MiB, 1000000 values. Each load ran in its own process.
+one string of 33,000,000 characters (the payload limit is 32 MiB)
+    file 1399 bytes; load ok in 117 ms; peak memory 256 MB above the 23 MB in use before the load
+999,000 empty Dictionaries (the value limit is 1,000,000)
+    file 852 bytes; load ok in 2143 ms; peak memory 162 MB above the 23 MB in use before the load
+999,000 empty Arrays
+    file 853 bytes; load ok in 1673 ms; peak memory 101 MB above the 23 MB in use before the load
+650,000 Transform3D values (49 bytes each, near the payload limit)
+    file 3313 bytes; load ok in 2896 ms; peak memory 83 MB above the 23 MB in use before the load
