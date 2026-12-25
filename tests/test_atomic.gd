@@ -164,8 +164,14 @@ func test_killed_writer_process_always_leaves_a_loadable_save() -> void:
 		note("skipped: the kill test starts a second Godot and runs only under tools/godot-iso.sh (APPDATA inside .godot-home)")
 		return
 	var target := ProjectSettings.globalize_path(dir.path_join("kill"))
-	var args := PackedStringArray(["--headless", "--path", ProjectSettings.globalize_path("res://").trim_suffix("/"),
-		"-s", "res://tests/kill_writer.gd", "--", "--dir=" + target])
+	# Run from the editor binary, the writer needs the project folder. An exported game has none to
+	# name (res:// is its .pck, so globalize_path gives "" and Godot refuses `--path ""`); the writer
+	# then finds the .pck beside the executable by itself.
+	var args := PackedStringArray(["--headless"])
+	var project := ProjectSettings.globalize_path("res://").trim_suffix("/")
+	if project != "":
+		args.append_array(["--path", project])
+	args.append_array(["-s", "res://tests/kill_writer.gd", "--", "--dir=" + target])
 	var store := RSaveStore.new(target)
 	store.schema_version = 3
 	var rng := RandomNumberGenerator.new()
