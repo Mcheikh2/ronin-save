@@ -1,0 +1,8 @@
+# Text files are stored and checked out with LF; save fixtures and assets are never converted.
+* text=auto eol=lf
+*.rsav binary
+*.bin binary
+*.png binary
+*.ttf binary
+*.otf binary
+*.zip binary
