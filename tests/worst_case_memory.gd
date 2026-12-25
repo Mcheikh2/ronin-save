@@ -38,7 +38,7 @@ func _initialize() -> void:
 		var report := ""
 		for line: String in str(out[0] if out.size() > 0 else "").split("\n"):
 			if line.begins_with("RESULT "):
-				report = line.trim_prefix("RESULT ")
+				report = line.trim_prefix("RESULT ").strip_edges()
 		lines.append("%s\n    file %d bytes; %s" % [label, r.bytes_written, report if report != "" else "the load process gave no result (exit %d)" % code])
 		store.delete_slot(kind)
 	for line in lines:

@@ -1,0 +1,87 @@
+# Continuous integration for Ronin Save.
+#
+# This workflow was written for GitHub Actions but has NOT been run: the repository has no remote yet.
+# The same commands run locally on Windows 11 (see docs/VERIFICATION.md); the Linux runs below are
+# untested.
+#
+# Jobs:
+#   test      import the project, run the test suite (exit code = number of failures), run the examples,
+#             run the demo headless for 90 frames
+#   benchmark one benchmark run as a smoke check; the numbers are uploaded, never compared
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  GODOT_VERSION: "4.5.1"
+  GODOT_URL: "https://github.com/godotengine/godot/releases/download/4.5.1-stable/Godot_v4.5.1-stable_linux.x86_64.zip"
+  GODOT: "./godot/Godot_v4.5.1-stable_linux.x86_64"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        run: |
+          mkdir -p godot
+          curl -sSL --fail -o godot.zip "$GODOT_URL"
+          unzip -q godot.zip -d godot
+          chmod +x "$GODOT"
+          "$GODOT" --version
+
+      - name: Import the project (registers the RSave* class names)
+        run: timeout 300 "$GODOT" --headless --path . --import
+
+      - name: Run the test suite
+        run: timeout 600 "$GODOT" --headless --path . -s res://tests/run_tests.gd
+
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: tests/last-run.txt
+
+      - name: Run the examples
+        run: |
+          set -euo pipefail
+          for e in 01_save_and_load 02_migrations 03_recovery 04_autoload; do
+            echo "::group::$e"
+            timeout 120 "$GODOT" --headless --path . -s "res://examples/$e.gd"
+            echo "::endgroup::"
+          done
+
+      - name: Run the demo headless for 90 frames
+        run: timeout 120 "$GODOT" --headless --path . --quit-after 90
+
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        run: |
+          mkdir -p godot
+          curl -sSL --fail -o godot.zip "$GODOT_URL"
+          unzip -q godot.zip -d godot
+          chmod +x "$GODOT"
+      - name: Import
+        run: timeout 300 "$GODOT" --headless --path . --import
+      - name: Benchmark (smoke check; shared CI runners make the numbers noisy)
+        run: |
+          timeout 600 "$GODOT" --headless --path . -s res://tests/bench.gd
+          timeout 300 "$GODOT" --headless --path . -s res://tests/bench_value_kinds.gd
+      - name: Upload the results
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark
+          path: |
+            tests/bench-last-run.txt
+            tests/bench-value-kinds-last-run.txt
