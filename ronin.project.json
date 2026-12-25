@@ -12,18 +12,18 @@
   "license": "MIT",
   "roles": ["Godot engineer", "Data engineer", "Software QA engineer"],
   "status": "usable",
-  "status_note": "Version 0.1.0, built and tested on 2026-12-25 on Windows 11 with the Godot 4.5.1 editor binary. 59 of 59 tests pass, including four seeded fuzzers, every single-bit flip of a file, writes stopped at every stage and a writer process killed at random moments; fresh clones pass too. The addon zip was unzipped into an empty project and the four examples ran there. Not tested on other systems, in exported games, from threads, or in a real game yet (docs/VERIFICATION.md).",
+  "status_note": "Version 0.1.1, 2026-12-25, Windows 11 with the Godot 4.5.1 editor binary. The independent review (wave 2) reproduced 0.1.0 from a fresh clone (59 of 59 tests, examples, demo, benchmarks), then fixed seven defects, each with a test that failed before: JSON-form strings with control characters, a newer autosave blocking the ring, copy_slot over a newer container, quarantine pruning, from_title of device names, playtime during pauses and an escaped NUL in JSON. 61 of 61 tests pass, also in a fresh clone of the fixed code. Not tested on other systems, in exported games, from threads, or in a real game yet (VERIFICATION.md, docs/VERIFICATION.md).",
   "working": [
-    "Named manual slots: ids checked and case-insensitive, Windows device names refused (test_slot_ids_are_checked_and_case_insensitive)",
-    "Rotating autosave ring (3 entries by default) that never overwrites a manual slot (test_autosaves_rotate_and_never_touch_manual_slots)",
+    "Named manual slots: ids checked and case-insensitive, Windows device names refused, also before a dot; from_title turns any title into a valid id (test_slot_ids_are_checked_and_case_insensitive)",
+    "Rotating autosave ring (3 entries by default) that never overwrites a manual slot, and goes around an entry left by a newer game version without replacing it (test_autosaves_rotate_and_never_touch_manual_slots; test_saves_of_a_newer_version_are_passed_over_not_replaced)",
     "Metadata: title, playtime, created and saved times, game and schema versions, run id, the game's own summary, and an optional PNG thumbnail checked before decoding (store and container tests; captures 01 and 02)",
-    "List, sort (five of the six sort orders tested), copy and delete (test_list_sort_copy_and_delete; the C and Delete keys in the demo input test)",
-    "Typed codec, binary and JSON forms: exact round trip of every supported type, including 2,000 random float bit patterns, NaN payloads, -0.0, subnormals and ints beyond 2^53 (codec tests; example 01)",
+    "List, sort (all six sort orders tested), copy (refused over a save of a newer version) and delete (test_list_sort_copy_and_delete; test_saves_of_a_newer_version_are_passed_over_not_replaced; the C and Delete keys in the demo input test)",
+    "Typed codec, binary and JSON forms: exact round trip of every supported type, including 2,000 random float bit patterns, NaN payloads, -0.0, subnormals, ints beyond 2^53 and every control character in strings; the JSON form is plain JSON that a strict reader accepts (codec tests; example 01; Node's JSON.parse in the review)",
     "Objects, Callables, Signals, RIDs and Projections refused with the path of the value (test_objects_callables_and_rids_are_refused_with_their_path)",
     "Container: 104-byte header, two SHA-256 hashes and exact lengths; all 6,776 single-bit flips of an 847-byte file caught, and every cut and extension (container tests)",
     "Compression: FastLZ, Deflate, Zstandard and gzip round trip, stored uncompressed when that is smaller; Zstandard is the default, chosen by benchmark (container test; tests/bench.gd)",
     "Atomic writes: writes stopped at each of 8 stages from 5 starting states, 40 torn writes, failed flush, read-back and rename, two crashes in a row, and a separate Godot process killed 8 times at random moments, always leaving a loadable save (atomic tests)",
-    "Recovery chain: unfinished write, then the .bak, then the newest valid autosave of the same run; damaged files moved to quarantine, newest 8 kept (store tests; example 03; captures 05 to 07; demo input test)",
+    "Recovery chain: unfinished write, then the .bak, then the newest valid autosave of the same run; damaged files moved to quarantine, the 8 most recently quarantined kept (store tests, including test_quarantine_keeps_the_file_it_just_moved_there; example 03; captures 05 to 07; demo input test)",
     "Every load returns an RSaveResult with an error code, a detail and a message for the player; damaged and hostile files never crash and never load wrong data (four fuzzers: 50,000 mutated files, 10,000 resealed payloads, 240 compressed streams, 300 damaged slot folders; seeds 20261225 to 20261228)",
     "Migrations v1 to v2 to v3 with fixtures of every version; a dry run that lists every change and writes nothing; newer files refused and never overwritten (migration tests; example 02; captures 03, 04 and 08)",
     "Declared schemas with the path of every problem, checked on load and on save (schema and store tests)",
@@ -41,7 +41,6 @@
     "Calls from worker threads",
     "Power loss (GDScript cannot fsync) and a real full disk (write failures were simulated with RSaveFaults)",
     "RSaveManager.capture_thumbnail() with a real window (only its headless null result is tested; the demo draws its thumbnails)",
-    "RSaveStore.Sort.CREATED_NEWEST (the other five sort orders are tested)",
     "The CI workflow .github/workflows/ci.yml (written, never run)",
     "The demo played by a person (it was driven by the capture tour and by input events sent in a test)"
   ],
@@ -51,28 +50,31 @@
     "Main thread only: a 3.9 MiB genesis-like payload takes about 127 ms to save and 141 ms to load on a Ryzen 9 7900X",
     "A signaling NaN inside a vector, transform or Color comes back quiet with the same payload (GDScript reads those components as 64-bit floats); float scalars and packed float arrays keep every bit",
     "Strings cannot hold NUL or a lone surrogate, because a Godot String cannot; such text is refused",
-    "Two engine messages can appear on crafted files with valid hashes: Godot's JSON parser warning for an exponent beyond +/-511, and its Deflate and gzip decoder error for a broken stream",
-    "A crafted file within the default limits can cost one load about 256 MB of memory and a few seconds; games can lower the limits",
+    "Three engine messages can appear on crafted input with valid hashes: Godot's JSON parser warning for an exponent beyond +/-511, its Deflate and gzip decoder error for a broken stream, and its PNG decoder's errors when the game decodes a thumbnail whose image data is broken",
+    "A crafted file within the default limits can cost one load about 256 MB of memory by Godot's own count (Windows reported about 240 MB more peak private bytes) and a few seconds; games can lower the limits, best before release",
     "The JSON form writes floats in plain Arrays slowly, about 8 to 13 microseconds each",
-    "Two processes or threads writing the same slot race; a load that meets another process's rename fails with IO_ERROR and moves nothing"
+    "Two processes or threads writing the same slot race; a load that meets another process's rename gets IO_ERROR on the slot file, moves nothing, and falls back to the older .bak if there is one",
+    "Lowering the limits in an update makes saves already over them count as damaged (TOO_LARGE, TOO_DEEP): a load falls back to an older save and quarantines them (SECURITY.md)",
+    "The quarantine keeps the 8 most recently quarantined files (keep_quarantined); older ones are deleted",
+    "RSaveSlotNames does not refuse every name Windows reserves: COM0, LPT0, COM¹ to COM³, LPT¹ to LPT³, and a device name with spaces before the dot are let through"
   ],
   "dependencies": [
     "Godot 4.5, standard single-precision build (no other runtime dependency)",
     "Demo only: IBM Plex Mono 2.5.0 (SIL OFL 1.1), bundled in demo/fonts"
   ],
-  "install": "Copy addons/ronin_save/ into the game project (or unzip builds/ronin-save/ronin-save-addon-0.1.0.zip in the project folder); add RoninSave=\"*res://addons/ronin_save/save_manager.gd\" under [autoload] in project.godot; run godot --headless --path . --import once. There is no plugin to enable.",
+  "install": "Copy addons/ronin_save/ into the game project (or unzip builds/ronin-save/ronin-save-addon-0.1.1.zip in the project folder); add RoninSave=\"*res://addons/ronin_save/save_manager.gd\" under [autoload] in project.godot; run godot --headless --path . --import once. There is no plugin to enable.",
   "launch": "godot --path .   (the demo; in the RONIN workspace: source tools/env.sh, then bash \"$GODOT_ISO\" --path . from the project folder)",
   "test_command": "godot --headless --path . --import && godot --headless --path . -s res://tests/run_tests.gd   (in the RONIN workspace: bash \"$GODOT_ISO\" in place of godot)",
   "build": {
     "ran": true,
     "ok": true,
-    "command": "From a clean clone of the final commit: git archive --format=zip -o ../../builds/ronin-save/ronin-save-addon-0.1.0.zip --prefix=addons/ronin_save/ --add-file=LICENSE --add-file=THIRD_PARTY_NOTICES.md --prefix= HEAD addons/ronin_save and git archive --format=zip --prefix=ronin-save-0.1.0/ -o ../../builds/ronin-save/ronin-save-0.1.0-source.zip HEAD (a GDScript addon has no compile step; no export was attempted, as export templates are not installed; see builds/ronin-save/BUILD.txt)",
-    "artifact": "builds/ronin-save/ronin-save-addon-0.1.0.zip (also ronin-save-0.1.0-source.zip)",
+    "command": "From a clean clone of the review's final commit: git archive --format=zip -o ../../builds/ronin-save/ronin-save-addon-0.1.1.zip --prefix=addons/ronin_save/ --add-file=LICENSE --add-file=THIRD_PARTY_NOTICES.md --prefix= HEAD addons/ronin_save and git archive --format=zip --prefix=ronin-save-0.1.1/ -o ../../builds/ronin-save/ronin-save-0.1.1-source.zip HEAD (a GDScript addon has no compile step; no export was attempted, as export templates are not installed; see builds/ronin-save/BUILD.txt)",
+    "artifact": "builds/ronin-save/ronin-save-addon-0.1.1.zip (also ronin-save-0.1.1-source.zip)",
     "date": "2026-12-25"
   },
   "tests": {
     "ran": true,
-    "passed": 59,
+    "passed": 61,
     "failed": 0,
     "skipped": 0,
     "command": "bash \"$GODOT_ISO\" --headless --path . -s res://tests/run_tests.gd (after --import)",
@@ -90,7 +92,9 @@
     { "file": "docs/screenshots/08-newer-version-refused.png", "caption": "beta-test, written with schema 4 by a newer game, refused with NEWER_SCHEMA and left untouched", "kind": "godot", "command": "bash \"$GODOT_ISO\" --path . --resolution 1600x900 -- --ronin-shots=\"E:/MCHEIKH - WORKSPACE/ronin-apps/godot-addons/ronin-save/docs/screenshots\"" },
     { "file": "docs/screenshots/09-json-export.png", "caption": "chapter-1 exported as JSON: ints, floats, Vector2i, Color and a typed Dictionary keep their exact types and values", "kind": "godot", "command": "bash \"$GODOT_ISO\" --path . --resolution 1600x900 -- --ronin-shots=\"E:/MCHEIKH - WORKSPACE/ronin-apps/godot-addons/ronin-save/docs/screenshots\"" },
     { "file": "docs/screenshots/10-tests.png", "caption": "The full test suite at 15:53: 59 passed, 0 failed, exit 0, with the fuzz counts and seeds, the 6,776 bit flips, the stopped writes and the killed writer process", "kind": "terminal", "command": "node \"$RONIN_ROOT/tools/termshot.mjs\" --out docs/screenshots/10-tests.png --cwd . --title \"Ronin Save - full test suite\" --width 1500 --max-lines 95 -- bash '\"$GODOT_ISO\"' --headless --path . -s res://tests/run_tests.gd" },
-    { "file": "docs/screenshots/11-benchmark.png", "caption": "The benchmark at 15:10 on five game-shaped payloads: codec times of both forms, each compression mode, whole saves and loads, and the slot listing", "kind": "terminal", "command": "node \"$RONIN_ROOT/tools/termshot.mjs\" --out docs/screenshots/11-benchmark.png --cwd . --title \"Ronin Save - benchmark\" --width 1500 --max-lines 90 -- bash '\"$GODOT_ISO\"' --headless --path . -s res://tests/bench.gd" }
+    { "file": "docs/screenshots/11-benchmark.png", "caption": "The benchmark at 15:10 on five game-shaped payloads: codec times of both forms, each compression mode, whole saves and loads, and the slot listing", "kind": "terminal", "command": "node \"$RONIN_ROOT/tools/termshot.mjs\" --out docs/screenshots/11-benchmark.png --cwd . --title \"Ronin Save - benchmark\" --width 1500 --max-lines 90 -- bash '\"$GODOT_ISO\"' --headless --path . -s res://tests/bench.gd" },
+    { "file": "docs/screenshots/review-restored-from-backup.png", "caption": "Review capture (17:04, fixed code e4bbb19): lantern-cave recovered from its backup; the record card names the quarantined file, whose name carries the UTC time the quarantine now orders by", "kind": "godot", "command": "bash \"$GODOT_ISO\" --path . --resolution 1600x900 -- --ronin-shots=\"E:/MCHEIKH - WORKSPACE/ronin-apps/godot-addons/ronin-save/scratch/shots\"; then cp scratch/shots/06-restored-from-backup.png docs/screenshots/review-restored-from-backup.png" },
+    { "file": "docs/screenshots/review-tests.png", "caption": "Review capture (17:05): the full test suite on the fixed code, 61 passed, 0 failed, exit 0, with the two new store tests", "kind": "terminal", "command": "node \"$RONIN_ROOT/tools/termshot.mjs\" --out docs/screenshots/review-tests.png --cwd . --title \"Ronin Save - full test suite (review, after the fixes)\" --width 1500 --max-lines 100 -- bash '\"$GODOT_ISO\"' --headless --path . -s res://tests/run_tests.gd" }
   ],
   "performance": [
     { "metric": "save_slot / load_slot, genesis-like world (3,921.1 KiB binary form, 1,854.4 KiB file)", "value": "127.27 ms / 140.53 ms median", "method": "tests/bench.gd: median of 7 runs after a warm-up, Time.get_ticks_usec around the call; binary form with Zstandard through RSaveStore; Godot 4.5.1 editor binary, headless; Ryzen 9 7900X, Windows 11, warm file cache, shared machine (times moved up to about 36% between two runs)", "date": "2026-12-25" },
@@ -99,8 +103,10 @@
     { "metric": "Compression of all five payloads (5,729.4 KiB binary form): Zstandard, Deflate, gzip and FastLZ", "value": "Zstandard 2,246.8 KiB in 15.24 ms (decompress 5.22 ms); Deflate 2,276.7 KiB in 208.42 ms; gzip 2,276.8 KiB in 209.40 ms; FastLZ 3,058.9 KiB in 12.08 ms", "method": "tests/bench.gd: each payload's binary form compressed with Godot's modes at the project's default levels; sums of the medians of 7 runs; every result checked to decompress to the same bytes", "date": "2026-12-25" },
     { "metric": "list_slots, 20 slots and 3 autosaves of the empires-like campaign with 320x180 thumbnails", "value": "15.45 ms reading headers only; 33.55 ms also checking every payload hash", "method": "tests/bench.gd, median of 7 runs, as above", "date": "2026-12-25" },
     { "metric": "Decode 20,000 ints in the binary form: Array vs PackedInt64Array", "value": "13.99 ms vs 0.04 ms", "method": "tests/bench_value_kinds.gd: median of 7 runs after a warm-up; same machine and engine", "date": "2026-12-25" },
-    { "metric": "Worst crafted file found at the default limits: peak memory and time of one load", "value": "+256 MB for one 33,000,000-character string (96 ms); slowest: 650,000 Transform3D values, 4,315 ms (+83 MB); an earlier run gave 2.9 s for that file", "method": "tests/worst_case_memory.gd: files with valid hashes, each loaded through RSaveStore.load_slot in a fresh Godot process; peak memory of that process; output in tests/worst-case-memory-last-run.txt", "date": "2026-12-25" },
-    { "metric": "Full test suite run time (59 tests)", "value": "33.9 s to 80.7 s in the timed full runs listed in docs/VERIFICATION.md", "method": "Summary line of tests/run_tests.gd; the time followed the machine's disk load (docs/VERIFICATION.md, Run time)", "date": "2026-12-25" }
+    { "metric": "Worst crafted file found at the default limits: memory and time of one load", "value": "+256 MB for one 33,000,000-character string (96 ms); slowest: 650,000 Transform3D values, 4,315 ms (+83 MB); an earlier run gave 2.9 s for that file", "method": "tests/worst_case_memory.gd: files with valid hashes, each loaded through RSaveStore.load_slot in a fresh Godot process; memory is Godot's allocator count (OS.get_static_memory_peak_usage, debug builds only) above its use before the load; output in tests/worst-case-memory-last-run.txt. The review re-ran it (same memory, 122 ms to 2.9 s) and read Windows' peak private bytes of the same loads: 304, 244, 181 and 126 MB against 63 MB for a tiny load", "date": "2026-12-25" },
+    { "metric": "Full test suite run time (59 tests)", "value": "33.9 s to 80.7 s in the timed full runs listed in docs/VERIFICATION.md", "method": "Summary line of tests/run_tests.gd; the time followed the machine's disk load (docs/VERIFICATION.md, Run time)", "date": "2026-12-25" },
+    { "metric": "Full test suite run time (61 tests, after the review's fixes)", "value": "37.9 s to 42.0 s in the review's three full runs (39.4 s in a fresh clone)", "method": "Summary line of tests/run_tests.gd, Godot 4.5.1 editor binary, headless, shared machine", "date": "2026-12-25" },
+    { "metric": "JSON-form encoding of 20,000 short strings, before and after the control-character fix", "value": "76.9 and 69.9 ms before, 65.7 and 66.7 ms after (no measurable cost)", "method": "tests/bench_value_kinds.gd, run back to back on the 0.1.0 clone and the fixed code, twice; median of 7 runs each", "date": "2026-12-25" }
   ],
   "blockers": [],
   "next_milestones": [
@@ -110,6 +116,19 @@
     "Faster JSON-form float encoding",
     "A themable slot-list scene for games to copy"
   ],
-  "review": { "verdict": "not reviewed", "by": "", "date": "", "open_issues": [] },
+  "review": {
+    "verdict": "verified-with-issues",
+    "by": "verify agent, wave 2",
+    "date": "2026-12-25",
+    "open_issues": [
+      "medium: lowering RSaveLimits in a game update makes saves already over the new limits count as damaged (TOO_LARGE, TOO_DEEP): a load falls back to an older backup or autosave and quarantines the newer save, which pruning later deletes; documented in SECURITY.md, behaviour left to the maintainers",
+      "low: a transient IO_ERROR on a slot file (for example a virus scanner holding it) makes load_slot fall back to the older .bak; the newer file stays, but the next two saves push it out",
+      "low: RSaveSlotNames lets through some names Windows reserves (COM0, LPT0, COM¹ to COM³, LPT¹ to LPT³, a device name with spaces before the dot); not tried against Windows",
+      "low: a crafted thumbnail with valid hashes and a broken image stream makes Godot's PNG decoder print errors when the game decodes it (decode returns null); documented",
+      "low: the JSON form accepts duplicate keys in a hand-edited document (the last one wins); the result must still pass the schema",
+      "low: demo: the DAMAGED and RESTORED stamps hide the day, playtime and size lines of the shelf label they sit on",
+      "low: exercised only on Windows 11 with the Godot 4.5.1 editor binary: no other OS, no exported game, no worker threads, CI never run, no real game, the demo not played by a person (declared by the builder)"
+    ]
+  },
   "updated": "2026-12-25"
 }

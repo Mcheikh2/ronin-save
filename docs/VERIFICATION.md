@@ -6,6 +6,10 @@ of it ran on 2026-12-25 (times are local, UTC+1). The raw output of the last run
 [`tests/bench-value-kinds-last-run.txt`](../tests/bench-value-kinds-last-run.txt) and
 [`tests/worst-case-memory-last-run.txt`](../tests/worst-case-memory-last-run.txt).
 
+> **Later:** this is the builder's record of 0.1.0. The independent review of the same day, its seven
+> fixes and release 0.1.1 are recorded in [../VERIFICATION.md](../VERIFICATION.md). Since then,
+> `tests/last-run.txt` holds a run of 0.1.1 (61 tests), not the 0.1.0 run described below.
+
 ## Machine and engine
 
 | | |
