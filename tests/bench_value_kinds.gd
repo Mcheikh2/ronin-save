@@ -33,9 +33,12 @@ func _initialize() -> void:
 			_median(func() -> void: codec.from_json(text))])
 	for line in lines:
 		print(line)
-	var f := FileAccess.open("res://tests/bench-value-kinds-last-run.txt", FileAccess.WRITE)
-	f.store_string("\n".join(lines) + "\n")
-	f.close()
+	# Kept only for a run from the project folder (in an exported game res:// is the .pck).
+	if ProjectSettings.globalize_path("res://") != "":
+		var f := FileAccess.open("res://tests/bench-value-kinds-last-run.txt", FileAccess.WRITE)
+		if f != null:
+			f.store_string("\n".join(lines) + "\n")
+			f.close()
 	quit(0)
 
 

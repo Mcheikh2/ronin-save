@@ -126,7 +126,9 @@ func _run() -> void:
 	_emit("Summary: %d passed, %d failed (%.1f s)" % [passed, failed, seconds])
 	if failed == 0:
 		TestCase.wipe(TestCase.TEST_ROOT)
-	if not partial:
+	# The report is kept only for a run from the project folder. In an exported game res:// is the .pck
+	# (globalize_path gives ""), and a write to res:// would land in the working folder instead.
+	if not partial and ProjectSettings.globalize_path("res://") != "":
 		var f := FileAccess.open("res://tests/last-run.txt", FileAccess.WRITE)
 		if f != null:
 			f.store_string("\n".join(_lines) + "\n")

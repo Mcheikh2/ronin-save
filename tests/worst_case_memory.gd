@@ -34,8 +34,13 @@ func _initialize() -> void:
 			lines.append("%s: could not be written (%s)" % [label, r.detail])
 			continue
 		var out: Array = []
-		var code := OS.execute(OS.get_executable_path(), PackedStringArray(["--headless", "--path",
-			ProjectSettings.globalize_path("res://").trim_suffix("/"), "-s", "res://tests/worst_case_memory.gd", "--", "--load", kind]), out, true)
+		# An exported game has no project folder to name (res:// is its .pck): it finds the .pck itself.
+		var child := PackedStringArray(["--headless"])
+		var project := ProjectSettings.globalize_path("res://").trim_suffix("/")
+		if project != "":
+			child.append_array(["--path", project])
+		child.append_array(["-s", "res://tests/worst_case_memory.gd", "--", "--load", kind])
+		var code := OS.execute(OS.get_executable_path(), child, out, true)
 		var report := ""
 		for line: String in str(out[0] if out.size() > 0 else "").split("\n"):
 			if line.begins_with("RESULT "):
@@ -44,9 +49,12 @@ func _initialize() -> void:
 		store.delete_slot(kind)
 	for line in lines:
 		print(line)
-	var f := FileAccess.open("res://tests/worst-case-memory-last-run.txt", FileAccess.WRITE)
-	f.store_string("\n".join(lines) + "\n")
-	f.close()
+	# Kept only for a run from the project folder (in an exported game res:// is the .pck).
+	if ProjectSettings.globalize_path("res://") != "":
+		var f := FileAccess.open("res://tests/worst-case-memory-last-run.txt", FileAccess.WRITE)
+		if f != null:
+			f.store_string("\n".join(lines) + "\n")
+			f.close()
 	DirAccess.remove_absolute(store.slots_dir())
 	DirAccess.remove_absolute(ROOT)
 	quit(0)

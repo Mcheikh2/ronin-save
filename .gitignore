@@ -2,7 +2,6 @@
 .godot/
 .godot-home/
 *.translation
-export_presets.cfg
 # Scratch (deleted before finishing unless VERIFICATION.md cites it)
 scratch/
 tests/scratch/

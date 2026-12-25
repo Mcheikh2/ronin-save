@@ -50,9 +50,12 @@ func _initialize() -> void:
 	_bench_listing(payloads["empires-like campaign"])
 	_emit("")
 	_emit("Total benchmark time %.1f s" % ((Time.get_ticks_msec() - t_start) / 1000.0))
-	var f := FileAccess.open("res://tests/bench-last-run.txt", FileAccess.WRITE)
-	f.store_string("\n".join(_lines) + "\n")
-	f.close()
+	# Kept only for a run from the project folder (in an exported game res:// is the .pck).
+	if ProjectSettings.globalize_path("res://") != "":
+		var f := FileAccess.open("res://tests/bench-last-run.txt", FileAccess.WRITE)
+		if f != null:
+			f.store_string("\n".join(_lines) + "\n")
+			f.close()
 	_wipe(ROOT)
 	quit(0)
 
