@@ -6,10 +6,11 @@ extends RefCounted
 ## [member max_depth] and [member max_values]. Saving applies the same limits, so a game can never
 ## write a save that a load with the same limits would refuse.
 ##
-## The defaults leave room for large saves: the largest game-shaped payload measured for this library
-## is 3.9 MiB in the binary form and holds 59,507 values (docs/BENCHMARKS.md). The worst crafted file
-## built for docs/SECURITY.md made one load peak at about 256 MB of memory; lower the limits for tighter
-## bounds.
+## The defaults leave room for large saves: of the game-shaped payloads measured for this library, the
+## largest is 3.9 MiB in the binary form and the one with the most values counts 59,507
+## (docs/BENCHMARKS.md; [method RSaveCodec.value_count] gives the count of your own data). The worst
+## crafted file built for SECURITY.md made one load peak at about 256 MB of memory; lower the limits for
+## tighter bounds.
 
 ## Largest file read or written, in bytes.
 var max_file_bytes: int = 64 * 1024 * 1024

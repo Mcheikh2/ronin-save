@@ -22,6 +22,7 @@ The first release.
   round-trip every supported type exactly: float bits, ints beyond 2^53, StringName, NodePath, math
   types, typed arrays and dictionaries, and packed arrays. It refuses Objects, Callables, Signals, RIDs
   and Projections. It never calls `str_to_var` or `bytes_to_var` and never loads resources.
+  `value_count()` reports how many values the last encode or decode counted against the limit.
 * **The `.rsav` container:** a 104-byte header with SHA-256 over the header, metadata and thumbnail, and
   another over the payload. Compression is FastLZ, Deflate, Zstandard (the measured default) or gzip.
 * **Atomic writes:** `RSaveAtomicWriter` writes a temporary file and verifies it, keeps a `.bak` that
@@ -36,7 +37,7 @@ The first release.
   limits.
 * **The demo:** the archive room, with slots, a migration from version 1, a damaged file restored from
   its backup and from an autosave, a refused newer save and the JSON export.
-* **Tests:** 57 tests in 9 suites, including fuzzers with recorded seeds and a test that kills a writing
+* **Tests:** 58 tests in 9 suites, including fuzzers with recorded seeds and a test that kills a writing
   Godot process.
 * **Benchmarks:** five game-shaped payloads and a value-kind benchmark. There is also a worst-case
   memory script for crafted files.

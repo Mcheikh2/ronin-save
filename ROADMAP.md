@@ -10,7 +10,7 @@ This list is a plan, not a promise. It is ordered by what users of 0.1.0 are mos
   `WorkerThreadPool` task, with one write per slot at a time. Nothing has been tested from threads yet.
 * **Faster JSON-form float encoding.** The encoder tries up to three texts per float. It could try the
   shortest first and stop at the first that reads back exactly. Today a float in a plain Array costs
-  about 12 microseconds in the JSON form.
+  about 8 to 13 microseconds in the JSON form.
 * **A slot-list UI example.** A small, themable scene that lists slots with thumbnails, for games to copy.
 
 ## Later

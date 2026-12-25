@@ -64,10 +64,13 @@ loaded through `RSaveStore.load_slot` in a fresh Godot process at the default li
 
 | Crafted file | File size | Peak memory of the load | Time |
 |---|---|---|---|
-| one string of 33,000,000 characters (Godot stores 4 bytes per character) | 1,399 bytes | +256 MB | 117 ms |
-| 999,000 empty Dictionaries | 852 bytes | +162 MB | 2.1 s |
-| 999,000 empty Arrays | 853 bytes | +101 MB | 1.7 s |
-| 650,000 Transform3D values | 3,313 bytes | +83 MB | 2.9 s |
+| one string of 33,000,000 characters (Godot stores 4 bytes per character) | 1,399 bytes | +256 MB | 96 ms |
+| 999,000 empty Dictionaries | 852 bytes | +162 MB | 2.3 s |
+| 999,000 empty Arrays | 853 bytes | +101 MB | 2.0 s |
+| 650,000 Transform3D values | 3,313 bytes | +83 MB | 4.3 s |
+
+An earlier run that day measured the same memory peaks and shorter times (117 ms, 2.1 s, 1.7 s and
+2.9 s); other programs were running on the machine, so the times vary.
 
 The files are small because Zstandard compresses repeated bytes very well. The payload limit (32 MiB
 after decompression) and the value limit (1,000,000) bound these cases. A game on a small device, or one

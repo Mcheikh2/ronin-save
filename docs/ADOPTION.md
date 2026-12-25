@@ -92,7 +92,7 @@ replay ever drifts.
 
 **Size.** On the synthetic arena-shaped payload, Ronin Save writes a 3.0 KiB file (binary form,
 Zstandard). Godot's `JSON.from_native` and `stringify` make 22.7 KiB of the same payload. Real
-profiles found in the game's folders were 6 to 20 KB of JSON. A save takes 10.9 ms and a load 2.4 ms; most of
+profiles found in the game's folders were 6 to 20 KB of JSON. A save takes 13.5 ms and a load 2.4 ms; most of
 the save time is file-system work (see BENCHMARKS.md).
 
 ## Ronin: Empires
@@ -120,7 +120,7 @@ the realm and war records become `dict()` schemas.
 
 **Size.** On the synthetic empires-shaped payload, Ronin Save writes a 240.8 KiB file. Godot's
 `JSON.from_native` and `stringify` make 1,763 KiB of the same payload. A real Empires save that this
-project measured was 1.25 MB. A save takes 97.8 ms and a load 117.5 ms.
+project measured was 1.25 MB. A save takes 105.4 ms and a load 127.8 ms.
 
 ## Ronin: Factory
 
@@ -146,7 +146,7 @@ problems.
 
 **Size.** On the synthetic factory-shaped payload, Ronin Save writes a 135.9 KiB file. Godot's
 `JSON.from_native` and `stringify` make 508.6 KiB of the same payload. No real Factory save was found
-to measure. A save takes 62.6 ms and a load 70.3 ms.
+to measure. A save takes 64.2 ms and a load 85.5 ms.
 
 ## Ronin: Genesis
 
@@ -174,7 +174,7 @@ into `dict()` schemas over time. `Simulation.load_dict` stays.
 
 **Size.** On the synthetic genesis-shaped payload (1,000,669 values), Ronin Save writes a 1,854 KiB file.
 Godot's `JSON.from_native` and `stringify` make 8,971 KiB of the same payload. A real Genesis save
-that this project measured was 5.0 MB of JSON. A save takes 110 ms and a load 124 ms.
+that this project measured was 5.0 MB of JSON. A save takes 127 ms and a load 141 ms.
 
 ## Ronin: Startup Wars
 
@@ -200,7 +200,7 @@ rules at first.
 
 **Size.** On the synthetic startup-wars-shaped payload, Ronin Save writes a 14.4 KiB file. Godot's
 `JSON.from_native` and `stringify` make 66.4 KiB of the same payload. A real save that this project
-measured was 59 KB. A save takes 13.3 ms and a load 6.8 ms.
+measured was 59 KB. A save takes 15.9 ms and a load 6.2 ms.
 
 ## Wave-2 games
 

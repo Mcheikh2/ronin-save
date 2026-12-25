@@ -220,7 +220,7 @@ and checks the schema, but writes nothing. It returns an `RSaveMigrationReport`.
 
 ## Threads
 
-Everything runs on the calling thread. On the reference machine, a 1.1 MB campaign saves in about 100 ms
-and loads in about 120 ms (docs/BENCHMARKS.md). Nothing in this release has been tested from worker
+Everything runs on the calling thread. On the reference machine, a 1.1 MB campaign saves in about 105 ms
+and loads in about 128 ms (docs/BENCHMARKS.md). Nothing in this release has been tested from worker
 threads. A store keeps no state between calls except its settings, but two writes to the same slot at
 the same time would race on the file system.

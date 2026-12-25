@@ -63,12 +63,16 @@ func _bench_payload(name: String, data: Dictionary, totals: Dictionary) -> void:
 	if raw.is_empty():
 		_emit("ERROR: %s did not encode: %s" % [name, codec.error_detail])
 		return
+	var limit_count := codec.value_count()
 	var text := codec.to_json(data)
+	if text.is_empty():
+		_emit("ERROR: %s did not encode as JSON: %s" % [name, codec.error_detail])
+		return
 	var json_bytes := text.to_utf8_buffer()
 	var godot_json := JSON.stringify(JSON.from_native(data))
 	_emit("")
-	_emit("== %s: %d values; binary form %.1f KiB; JSON form %.1f KiB (Godot's JSON.from_native + stringify, which is not exact: %.1f KiB)" % [
-		name, _count(data), raw.size() / 1024.0, json_bytes.size() / 1024.0, godot_json.length() / 1024.0])
+	_emit("== %s: %d values (each packed-array element counted; %d as RSaveLimits.max_values counts them); binary form %.1f KiB; JSON form %.1f KiB (Godot's JSON.from_native + stringify, which is not exact: %.1f KiB)" % [
+		name, _count(data), limit_count, raw.size() / 1024.0, json_bytes.size() / 1024.0, godot_json.length() / 1024.0])
 	_emit("   encode binary %8.2f   decode binary %8.2f   encode JSON %8.2f   decode JSON %8.2f   (Godot from_native + stringify %8.2f)" % [
 		_time(func() -> void: codec.to_binary(data)),
 		_time(func() -> void: codec.from_binary(raw)),
@@ -96,6 +100,11 @@ func _bench_payload(name: String, data: Dictionary, totals: Dictionary) -> void:
 	for encoding in [RSaveContainer.Encoding.BINARY, RSaveContainer.Encoding.JSON]:
 		store.encoding = encoding
 		var id := "bench-%d" % encoding
+		var first := store.save_slot(id, data)
+		if not first.ok:
+			_emit("   ERROR: store, %s form: save_slot failed: %s %s" % [
+				RSaveContainer.encoding_name(encoding), RSaveError.name_of(first.error), first.detail])
+			continue
 		var save_ms := _time(func() -> void: store.save_slot(id, data))
 		var load_ms := _time(func() -> void: store.load_slot(id))
 		var size := FileAccess.get_file_as_bytes(store.slot_path(id)).size()

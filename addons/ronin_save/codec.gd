@@ -147,6 +147,13 @@ var _values := 0
 var _depth_limit := 64
 
 
+## How many values the last encode wrote or the last decode read, counted as [member max_values]
+## counts them; the same number for both forms and for both directions. After a failure it is the
+## count reached when the operation stopped. Use it to see how close a save is to the limit.
+func value_count() -> int:
+	return _values
+
+
 # ---------------------------------------------------------------------------------------------- binary
 
 ## Encode a value in the binary form. Returns an empty array and sets [member error] on failure.
@@ -959,6 +966,9 @@ func _jget_tagged(tag: String, body: Variant, depth: int) -> Variant:
 		"PackedStringArray":
 			if not body is Array:
 				return _decode_fail("PackedStringArray needs a list of text")
+			if (body as Array).size() > max_values - _values:
+				return _decode_fail("more than %d values" % max_values, RSaveError.Code.TOO_LARGE)
+			_values += (body as Array).size()
 			var out := PackedStringArray()
 			for s: Variant in body:
 				if not s is String:
@@ -1014,10 +1024,15 @@ func _jget_tagged(tag: String, body: Variant, depth: int) -> Variant:
 			return _decode_fail("unknown typed array %s" % tag)
 		if not body is Array:
 			return _decode_fail("%s needs a list" % tag)
-		var items: Variant = _jget(body, depth)
-		if items == null:
-			return null
-		for i in (items as Array).size():
+		# The list is the typed array itself, already counted with its tag: only its elements count.
+		var src: Array = body
+		var items: Array = []
+		items.resize(src.size())
+		for i in src.size():
+			items[i] = _jget(src[i], depth + 1)
+			if error != RSaveError.Code.OK:
+				_segments.append("[%d]" % i)
+				return null
 			if typeof(items[i]) != et:
 				_segments.append("[%d]" % i)
 				return _decode_fail("%s in an %s" % [_type_label(typeof(items[i])), tag])
@@ -1059,6 +1074,10 @@ func _jget_dictionary(body: Variant, depth: int, kt: int, vt: int, typed: bool) 
 		var src: Dictionary = body
 		expected = src.size()
 		for k: String in src:
+			# A key of a JSON object counts as a value, as every key does in the binary form.
+			_values += 1
+			if _values > max_values:
+				return _decode_fail("more than %d values" % max_values, RSaveError.Code.TOO_LARGE)
 			var v: Variant = _jget(src[k], depth + 1)
 			if error != RSaveError.Code.OK:
 				_segments.append(_key_segment(k))

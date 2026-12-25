@@ -267,6 +267,10 @@ You only need the codec directly for your own formats or tools.
   number whose exponent is beyond about +/-511, which only a hand-made document contains.
 * `max_depth` (64) and `max_values` (1,000,000) bound an encode and a decode. Data over them is refused
   when it is encoded, so whatever the codec writes, it can read back.
+* `value_count() -> int`: how many values the last encode wrote or the last decode read, counted as
+  `max_values` counts them. Both forms and both directions give the same number for the same data
+  (a test checks this), so it shows how close a save is to the limit. Of the benchmark payloads, the
+  factory-like base counts the most: 59,507.
 * Static helpers:
   * `float_bits_hex(x)`, `float32_bits_hex(x)` and `hex_to_float(hex)`;
   * `storable_text(s)`: false for text holding NUL or a lone surrogate;

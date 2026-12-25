@@ -62,8 +62,8 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
 * **Decision:** `RSaveStore.compression = ZSTD`.
 * **Measurement** (2026-12-25, `tests/bench.gd`, five game-shaped payloads, median of 7 runs):
   * in total, Zstandard made 2,246.8 KiB, Deflate 2,276.7, gzip 2,276.8 and FastLZ 3,058.9 KiB;
-  * in total, Zstandard compressed in 15.66 ms against 199.71 for Deflate and 195.58 for gzip, and
-    decompressed in 5.39 ms, the fastest;
+  * in total, Zstandard compressed in 15.24 ms against 208.42 for Deflate and 209.40 for gzip, and
+    decompressed in 5.22 ms, the fastest (an earlier run on slightly older code gave the same order);
   * Deflate was smaller on one payload, by 3%.
 * When compression would not make a payload smaller, the container stores it uncompressed.
 
@@ -158,7 +158,7 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
 * **Decision:** packed arrays are written as raw little-endian bytes in one copy. The JSON form switches
   them to base64 above 256 elements.
 * **Measurement** (`tests/bench_value_kinds.gd`): 20,000 ints decode in 0.04 ms as a
-  `PackedInt64Array` and in 18 ms as an `Array`.
+  `PackedInt64Array` and in 14 ms as an `Array`.
 
 ### D17. Thumbnails are checked before Godot's PNG decoder sees them
 
@@ -177,10 +177,15 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
   more values than the limit saved fine and then failed to load.
 * **Measurement:** under the first defaults (64 MiB payload, 4,000,000 values), a payload of 4 million
   empty Dictionaries (19.1 MB before compression) made one decode allocate 616 MB and take 12.5 s. That
-  was a one-off probe script, not kept. The largest game-shaped payload
-  holds 59,507 values in 3.9 MiB (BENCHMARKS.md). At the new defaults, the worst crafted file found
-  peaks at 256 MB and the slowest takes 2.9 s (`tests/worst_case_memory.gd`, SECURITY.md). That still
-  leaves 8 times the largest payload in size and 16 times in values.
+  was a one-off probe script, not kept. Of the game-shaped payloads, the largest is 3.9 MiB
+  (genesis-like) and the one with the most values counts 59,507 (factory-like; BENCHMARKS.md). At the
+  new defaults, the worst crafted file found peaks at 256 MB, and the slowest took 2.9 s in one run and
+  4.3 s in another (`tests/worst_case_memory.gd`, SECURITY.md). That still leaves 8 times the largest
+  payload in size and 16 times in values.
+* **Both directions count alike.** `RSaveCodec.value_count()` gives the count, and a test checks that
+  saving and loading, in both forms, count the same values for data of every type. That test found the
+  JSON decoder counting each typed array twice, and not counting object keys or the strings of a
+  PackedStringArray; all three are fixed.
 
 ### D19. An own test runner, with a Logger that catches engine errors
 

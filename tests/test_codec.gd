@@ -290,6 +290,36 @@ func test_value_count_limit_bounds_allocation() -> void:
 	ok(codec.error != RSaveError.Code.OK, "a 4-billion element claim is refused (%s)" % RSaveError.name_of(codec.error))
 
 
+func test_saving_and_loading_count_values_alike() -> void:
+	# A save may hold no more values than a load accepts, so both directions and both forms must count
+	# a value the same way. 14 = outer array 1, int 1, [2, 3] 3, dictionary 1 + 2 keys + 2 values,
+	# PackedStringArray 1 + 3 strings.
+	var small: Array = [1, [2, 3], {"a": 4, 5: "five"}, PackedStringArray(["x", "y", "z"])]
+	var counter := RSaveCodec.new()
+	counter.to_binary(small)
+	same(counter.value_count(), 14, "the documented count of a small value")
+	var samples := {
+		"every type": _every_type(),
+		"small": small,
+		"a key that reads as a tag": {"float": 1.5},
+		"String-keyed Dictionary[String, int]": Dictionary({"a": 1, "b": 2}, TYPE_STRING, &"", null, TYPE_INT, &"", null),
+		"long PackedStringArray": PackedStringArray(Array(range(600)).map(func(i: int) -> String: return str(i))),
+	}
+	for label: String in samples:
+		var value: Variant = samples[label]
+		var enc := RSaveCodec.new()
+		var dec := RSaveCodec.new()
+		var bytes := enc.to_binary(value)
+		var written := enc.value_count()
+		ok(written > 0 and enc.error == RSaveError.Code.OK, "%s: encodes (%d values)" % [label, written])
+		dec.from_binary(bytes)
+		same(dec.value_count(), written, "%s: the binary form reads back as many values as it wrote" % label)
+		var text := enc.to_json(value)
+		same(enc.value_count(), written, "%s: the JSON form counts as many values as the binary form" % label)
+		dec.from_json(text)
+		same(dec.value_count(), written, "%s: the JSON form reads back as many values as it wrote" % label)
+
+
 func test_hostile_json_fails_cleanly() -> void:
 	var codec := RSaveCodec.new()
 	var head := '{"ronin_save_json": 1, "real_width": 4, "value": '
