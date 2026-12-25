@@ -17,6 +17,11 @@ func test_slot_ids_are_checked_and_case_insensitive() -> void:
 	ok(RSaveSlotNames.is_valid(RSaveSlotNames.from_title("Chapter 3: Lanterns / Final?")), "from_title makes a valid id")
 	ok(RSaveSlotNames.from_title("autosave") == "save-autosave", "from_title steers clear of the reserved prefix")
 	ok(RSaveSlotNames.from_title("") == "save", "from_title of nothing")
+	# A device name before a dot is still a device name on Windows: the mark goes after the name.
+	for title: String in ["con", "CON.txt", "nul.anything", "Aux.save", "com1.x", "lpt9.chapter.two"]:
+		var made := RSaveSlotNames.from_title(title)
+		ok(RSaveSlotNames.is_valid(made), "from_title of a device name makes a valid id: %s -> %s" % [title, made])
+	ok(RSaveSlotNames.from_title("CON.txt") == "CON-save.txt", "from_title marks the device name itself")
 	var store := make_store()
 	store.save_slot("Harbour", Expedition.sample_v3(3))
 	ok(store.load_slot("HARBOUR").ok, "ids are case-insensitive")
@@ -165,6 +170,11 @@ func test_list_sort_copy_and_delete() -> void:
 	same(ids.call(store.list_slots(RSaveStore.Sort.SLOT_ID, false)), ["a-slot", "b-slot", "c-slot"], "by id")
 	for e in store.list_slots():
 		ok(e.status == RSaveSlotInfo.Status.OK and e.meta != null, "%s lists as OK with metadata" % e.slot_id)
+	# Saving a slot again moves its save time, not its creation time.
+	OS.delay_msec(15)
+	store.save_slot("b-slot", Expedition.sample_v3(5), {"title": "Bravo", "playtime_sec": 300.0})
+	same(ids.call(store.list_slots(RSaveStore.Sort.SAVED_NEWEST, false)), ["b-slot", "c-slot", "a-slot"], "a slot saved again is the newest saved")
+	same(ids.call(store.list_slots(RSaveStore.Sort.CREATED_NEWEST, false)), ["c-slot", "a-slot", "b-slot"], "newest created first")
 	var c := store.copy_slot("a-slot", "d-slot")
 	code(c.error, RSaveError.Code.OK, "copy")
 	var copy := store.load_slot("d-slot")
@@ -252,6 +262,73 @@ func test_quarantine_keeps_only_the_newest_damaged_files() -> void:
 		ok(r.ok and r.recovered_from == "backup", "round %d recovers" % i)
 	var kept := files_in(store.quarantine_dir())
 	ok(kept.size() == 3, "three damaged files kept (%d)" % kept.size())
+
+
+func test_quarantine_keeps_the_file_it_just_moved_there() -> void:
+	# A rename keeps a file's modified time, so a save damaged before the files already in the quarantine
+	# looks older than all of them. The order is the time of quarantine, which each name carries.
+	var store := make_store()
+	store.keep_quarantined = 3
+	store.save_slot("old", Expedition.sample_v3(5))
+	store.save_slot("old", Expedition.sample_v3(6))
+	write(store.slot_path("old"), "damaged before the others".to_utf8_buffer())
+	OS.delay_msec(1100)
+	for i in 3:
+		write(store.quarantine_dir().path_join("x.rsav.20200101T00000%d.damaged" % i), "older".to_utf8_buffer())
+	var r := store.load_slot("old")
+	ok(r.ok and r.recovered_from == "backup", "recovered from the backup (%s)" % r.recovered_from)
+	ok(r.quarantined.size() == 1 and FileAccess.file_exists(r.quarantined[0]), "the file just quarantined is still there")
+	var left := files_in(store.quarantine_dir())
+	ok(left.size() == 3 and not left.has("x.rsav.20200101T000000.damaged"), "the oldest by quarantine time went (%s)" % str(left))
+
+
+func test_saves_of_a_newer_version_are_passed_over_not_replaced() -> void:
+	# A later build of the game left an autosave of a newer schema version: autosaves go around it
+	# instead of failing once the ring is full, and never replace it.
+	var store := make_store()
+	var later := make_store(Expedition.VERSION + 1)
+	code(later.autosave(Expedition.sample_v3(1)).error, RSaveError.Code.OK, "a later build writes autosave-0")
+	var kept := read(store.slot_path("autosave-0"))
+	var seen := []
+	for i in 5:
+		var r := store.autosave(Expedition.sample_v3(10 + i))
+		code(r.error, RSaveError.Code.OK, "autosave %d next to a newer entry (%s)" % [i, r.detail])
+		seen.append(r.slot_id)
+	same(seen, ["autosave-1", "autosave-2", "autosave-1", "autosave-2", "autosave-1"], "the ring turns around the newer entry")
+	ok(read(store.slot_path("autosave-0")) == kept, "the newer autosave is untouched")
+	# A file of a newer container version (written by a later Ronin Save) is passed over too.
+	write(store.slot_path("autosave-1"), _as_newer_container(read(store.slot_path("autosave-1"))))
+	var next := store.autosave(Expedition.sample_v3(20))
+	ok(next.ok and next.slot_id == "autosave-2", "an entry of a newer container is passed over (%s, %s)" % [next.slot_id, next.error_name()])
+	# When every entry is newer the autosave is refused and nothing is replaced.
+	write(store.slot_path("autosave-2"), _as_newer_container(read(store.slot_path("autosave-2"))))
+	var ring := func() -> Array:
+		return [read(store.slot_path("autosave-0")), read(store.slot_path("autosave-1")), read(store.slot_path("autosave-2"))]
+	var before: Array = ring.call()
+	code(store.autosave(Expedition.sample_v3(21)).error, RSaveError.Code.NEWER_ON_DISK, "every entry newer: refused")
+	ok(ring.call() == before, "and the ring is untouched")
+	# copy_slot refuses to replace a slot of a newer container, as save_slot does.
+	store.save_slot("mine", Expedition.sample_v3(3))
+	store.save_slot("theirs", Expedition.sample_v3(4))
+	var theirs := _as_newer_container(read(store.slot_path("theirs")))
+	write(store.slot_path("theirs"), theirs)
+	code(store.save_slot("theirs", Expedition.sample_v3(5)).error, RSaveError.Code.NEWER_ON_DISK, "save_slot over a newer container")
+	var copied := store.copy_slot("mine", "theirs")
+	code(copied.error, RSaveError.Code.NEWER_ON_DISK, "copy_slot over a newer container")
+	ok(read(store.slot_path("theirs")) == theirs and copied.quarantined.is_empty(), "the newer file stays where it is")
+
+
+## The same file as a later Ronin Save would write it: container version 2, header hash recomputed.
+static func _as_newer_container(bytes: PackedByteArray) -> PackedByteArray:
+	var out := bytes.duplicate()
+	out.encode_u16(8, 2)
+	var sections := out.decode_u32(20) + out.decode_u32(24)
+	var hashed := out.slice(0, RSaveContainer.HEAD_HASH_AT)
+	hashed.append_array(out.slice(RSaveContainer.HEADER_SIZE, RSaveContainer.HEADER_SIZE + sections))
+	var h := RSaveContainer.sha256(hashed)
+	for i in 32:
+		out[RSaveContainer.HEAD_HASH_AT + i] = h[i]
+	return out
 
 
 func test_wrong_types_inside_a_valid_file_are_refused() -> void:

@@ -166,9 +166,18 @@ func test_strings_round_trip_exactly() -> void:
 	var long := "abc" + "é".repeat(50000) + "end"
 	var bom := char(0xFEFF) + "starts with a byte-order mark"
 	var tricky := "\r\n\t\\\"'" + char(0x7F) + char(0x80) + char(0x2028) + char(0x10FFFF)
-	_round_trip_all_forms([long, bom, tricky, "", " ", "東京" + char(0x1F600)], "strings")
-	_round_trip_all_forms({long: 1, bom: 2, tricky: 3}, "strings as keys")
-	_round_trip_all_forms(PackedStringArray([long, bom, tricky]), "strings in a PackedStringArray")
+	# Every control character, U+000B among them (JSON.stringify writes it as "\v", which JSON does not
+	# have), and text that only looks like an escape.
+	var controls := "\\u0000 \\v "
+	for c in range(1, 32):
+		controls += char(c)
+	_round_trip_all_forms([long, bom, tricky, controls, "", " ", "東京" + char(0x1F600)], "strings")
+	_round_trip_all_forms({long: 1, bom: 2, tricky: 3, controls: 4}, "strings as keys")
+	_round_trip_all_forms(PackedStringArray([long, bom, tricky, controls]), "strings in a PackedStringArray")
+	# The JSON form is plain JSON for any reader: no raw control character and no "\v" escape.
+	var text := RSaveCodec.new().to_json({controls: [controls, char(0x0B)]}, "")
+	ok(RegEx.create_from_string("[\\x{01}-\\x{1F}]").search(text) == null, "no raw control character in the JSON form")
+	ok(not text.replace("\\\\", "").contains("\\v"), "no \\v escape in the JSON form")
 
 
 func test_objects_callables_and_rids_are_refused_with_their_path() -> void:
@@ -344,10 +353,15 @@ func test_hostile_json_fails_cleanly() -> void:
 		"pairs that are not pairs": head + '{"Dictionary": [[1]]}}',
 		"repeated key in pairs": head + '{"Dictionary": [[1, 2], [1, 3]]}}',
 		"StringName of a number": head + '{"StringName": 5}}',
+		# A Godot String cannot hold U+0000; the engine's parser would print an error and change it.
+		"escaped NUL": head + '"a\\u0000b"}',
+		"escaped NUL after an escaped backslash": head + '"a\\\\\\u0000b"}',
 	}
 	for label: String in cases:
 		var v: Variant = codec.from_json(cases[label])
 		ok(codec.error != RSaveError.Code.OK and v == null, "%s is refused (got %s)" % [label, RSaveError.name_of(codec.error)])
+	var plain: Variant = codec.from_json(head + '"a\\\\u0000b"}')
+	ok(codec.error == RSaveError.Code.OK and plain is String and plain == "a\\u0000b", "an escaped backslash before u0000 is plain text")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var text := codec.to_json(_every_type())

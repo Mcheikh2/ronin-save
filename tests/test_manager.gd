@@ -73,5 +73,11 @@ func test_playtime_counts_real_time_and_pauses() -> void:
 		m._last_ticks = Time.get_ticks_usec() - 100_000
 		m._process(0.0)
 	ok(due[0] == 2, "autosave_due fires every 0.15 s of play (%d times in 0.4 s)" % due[0])
+	# A minute with the tree paused (no _process calls): unpausing restarts the clock.
+	var before_pause := m.playtime_sec
+	m._last_ticks = Time.get_ticks_usec() - 60_000_000
+	m.notification(Node.NOTIFICATION_UNPAUSED)
+	m._process(0.0)
+	ok(m.playtime_sec - before_pause < 0.05, "a paused tree adds no playtime (%.3f s)" % (m.playtime_sec - before_pause))
 	ok(m.capture_thumbnail() == null, "no thumbnail can be captured headless")
 	m.free()

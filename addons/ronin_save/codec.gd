@@ -116,6 +116,15 @@ static var _int_text := RegEx.create_from_string("^-?[0-9]{1,19}$")
 static var _base64 := RegEx.create_from_string("^[A-Za-z0-9+/]*={0,2}$")
 static var _decimal := RegEx.create_from_string("^(-?[0-9]+(\\.[0-9]+)?)(?:[eE]([+-]?[0-9]{1,4}))?$")
 static var _json_number := RegEx.create_from_string("^-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$")
+# Control characters that JSON.stringify does not write as JSON: it writes U+000B as "\v", which no JSON
+# reader accepts (Godot's own refuses it), and leaves the others raw, which strict JSON readers refuse.
+static var _json_raw_control := RegEx.create_from_string("[\\x{01}-\\x{07}\\x{0B}\\x{0E}-\\x{1F}]")
+# What JSON.stringify leaves in a document when a string held such a character: the character itself, or
+# a "\v" escape (an odd run of backslashes before v).
+static var _json_needs_care := RegEx.create_from_string("[\\x{01}-\\x{07}\\x{0E}-\\x{1F}]|(?<!\\\\)(?:\\\\\\\\)*\\\\v")
+# A "\u0000" escape (an odd run of backslashes before u0000): Godot's parser turns it into U+FFFD and
+# prints an engine error.
+static var _json_escaped_nul := RegEx.create_from_string("(?<!\\\\)(?:\\\\\\\\)*\\\\u0000")
 
 
 ## A number in the JSON tree with the exact text to write for it.
@@ -602,7 +611,11 @@ func to_json(value: Variant, indent: String = "\t") -> String:
 		_finish_error()
 		return ""
 	var doc := {"ronin_save_json": JSON_VERSION, "real_width": REAL_WIDTH, "value": tree}
-	var text := _print(doc, indent, 0)
+	var text := _print(doc, indent, 0, false)
+	# One scan of the document is much cheaper than one per string; print again with care only when a
+	# string held a control character that JSON.stringify gets wrong.
+	if _json_needs_care.search(text) != null:
+		text = _print(doc, indent, 0, true)
 	# from_json refuses a text with more commas and brackets than max_values before parsing it; refuse it
 	# here too, so that a document this writes can always be read back.
 	if text.count(",") + text.count("[") + text.count("{") > max_values:
@@ -627,6 +640,9 @@ func _from_json(text: String) -> Variant:
 	# every value after the first needs a comma, and every container a bracket.
 	if text.count(",") + text.count("[") + text.count("{") > max_values:
 		return _decode_fail("more than %d values" % max_values, RSaveError.Code.TOO_LARGE)
+	# A Godot String cannot hold U+0000: the parser would replace it and print an engine error.
+	if text.contains("\\u0000") and _json_escaped_nul.search(text) != null:
+		return _decode_fail("a string holds an escaped NUL (\\u0000), which a Godot String cannot hold")
 	var parser := JSON.new()
 	if parser.parse(text) != OK:
 		return _decode_fail("not JSON (line %d: %s)" % [parser.get_error_line(), parser.get_error_message()])
@@ -867,8 +883,9 @@ static func _decimal_value(word: String) -> Variant:
 
 
 ## Writes the JSON tree: short lists and single-key objects (tagged values) on one line, the rest one
-## entry per line. An empty indent writes everything on one line.
-static func _print(node: Variant, indent: String, level: int) -> String:
+## entry per line. An empty indent writes everything on one line. With careful, strings are written by
+## _json_quote, which is slower but right for every control character.
+static func _print(node: Variant, indent: String, level: int, careful: bool) -> String:
 	if node is JsonNumber:
 		return (node as JsonNumber).text
 	match typeof(node):
@@ -881,14 +898,14 @@ static func _print(node: Variant, indent: String, level: int) -> String:
 		TYPE_FLOAT:
 			return JSON.stringify(node, "", false, true)
 		TYPE_STRING:
-			return JSON.stringify(node)
+			return _json_quote(node) if careful else JSON.stringify(node)
 		TYPE_ARRAY:
 			var a: Array = node
 			if a.is_empty():
 				return "[]"
 			var parts := PackedStringArray()
 			for x: Variant in a:
-				parts.append(_print(x, indent, level + 1))
+				parts.append(_print(x, indent, level + 1, careful))
 			return _wrap("[", "]", parts, indent, level, true)
 		TYPE_DICTIONARY:
 			var d: Dictionary = node
@@ -896,7 +913,8 @@ static func _print(node: Variant, indent: String, level: int) -> String:
 				return "{}"
 			var parts := PackedStringArray()
 			for k: Variant in d:
-				parts.append("%s: %s" % [JSON.stringify(str(k)), _print(d[k], indent, level + 1)])
+				var key := _json_quote(str(k)) if careful else JSON.stringify(str(k))
+				parts.append("%s: %s" % [key, _print(d[k], indent, level + 1, careful)])
 			return _wrap("{", "}", parts, indent, level, d.size() == 1)
 	return "null"
 
@@ -907,6 +925,27 @@ static func _wrap(open: String, close: String, parts: PackedStringArray, indent:
 		return inline
 	var pad := "\n" + indent.repeat(level + 1)
 	return open + pad + ("," + pad).join(parts) + "\n" + indent.repeat(level) + close
+
+
+## A JSON string literal that Godot's reader reads back exactly and that strict JSON readers accept. The
+## control characters that JSON.stringify gets wrong (see _json_raw_control) are written as \u00XX.
+static func _json_quote(s: String) -> String:
+	var hits := _json_raw_control.search_all(s)
+	if hits.is_empty():
+		return JSON.stringify(s)
+	var parts := PackedStringArray()
+	var at := 0
+	for m: RegExMatch in hits:
+		var start := m.get_start()
+		if start > at:
+			var piece := JSON.stringify(s.substr(at, start - at))
+			parts.append(piece.substr(1, piece.length() - 2))
+		parts.append("\\u%04x" % s.unicode_at(start))
+		at = start + 1
+	if at < s.length():
+		var rest := JSON.stringify(s.substr(at))
+		parts.append(rest.substr(1, rest.length() - 2))
+	return "\"" + "".join(parts) + "\""
 
 
 func _jget(node: Variant, depth: int) -> Variant:

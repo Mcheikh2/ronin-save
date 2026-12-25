@@ -52,6 +52,9 @@ var keep_quarantined: int = 8
 ## Test hooks for the atomic writer; leave null.
 var faults: RSaveFaults = null
 
+# A quarantined file's name: <file>.<YYYYMMDDTHHMMSS, UTC>[-n].damaged (RSaveAtomicWriter.quarantine).
+static var _quarantine_name := RegEx.create_from_string("\\.([0-9]{8}T[0-9]{6})(?:-([0-9]+))?\\.damaged$")
+
 
 func _init(root_dir: String = "user://ronin_save") -> void:
 	root = root_dir
@@ -97,7 +100,9 @@ func save_slot(slot_id: String, data: Dictionary, info: Dictionary = {}) -> RSav
 
 
 ## Save data to the autosave ring. The oldest (or a damaged) autosave is replaced; the newest is never
-## the one written, and manual slots are never touched.
+## the one written, and manual slots are never touched. An entry that holds a save of a newer version
+## (left by a later build of the game) is passed over while another entry can be used; when every
+## entry holds one, the result is NEWER_ON_DISK (unless info has overwrite_newer = true).
 func autosave(data: Dictionary, info: Dictionary = {}) -> RSaveResult:
 	var t0 := Time.get_ticks_usec()
 	var r := RSaveResult.new()
@@ -113,15 +118,13 @@ func autosave(data: Dictionary, info: Dictionary = {}) -> RSaveResult:
 			break
 	if target < 0:
 		for h in heads:
-			if not h["ok"]:
+			if not h["ok"] and not h["newer"]:
 				target = h["index"]
 				break
 	if target < 0:
-		var oldest := 0x7FFFFFFFFFFFFFFF
-		for h in heads:
-			if int(h["sequence"]) < oldest:
-				oldest = int(h["sequence"])
-				target = h["index"]
+		target = _oldest_autosave(heads, false)
+	if target < 0:
+		target = _oldest_autosave(heads, true)
 	r.slot_id = "autosave-%d" % target
 	return _write(r, autosave_dir().path_join("autosave-%d%s" % [target, EXTENSION]), data, info, RSaveMeta.KIND_AUTOSAVE, next_sequence, t0)
 
@@ -497,9 +500,8 @@ func copy_slot(from_id: String, to_id: String, new_title: String = "") -> RSaveR
 	var meta := _meta_of(c)
 	if meta == null:
 		return _done(r, RSaveError.Code.META_INVALID, "the source metadata is not valid", t0)
-	var old := RSaveContainer.from_file(dst, limits, RSaveContainer.Read.HEAD)
-	if old.error == RSaveError.Code.OK and old.schema_version > schema_version:
-		return _done(r, RSaveError.Code.NEWER_ON_DISK, "%s holds a newer save" % dst.get_file(), t0)
+	if _holds_newer(dst):
+		return _done(r, RSaveError.Code.NEWER_ON_DISK, "%s holds a save of a newer version" % dst.get_file(), t0)
 	meta.title = (new_title if new_title != "" else "%s (copy)" % meta.title).left(RSaveMeta.MAX_TITLE)
 	meta.kind = RSaveMeta.KIND_MANUAL
 	meta.created_unix = Time.get_unix_time_from_system()
@@ -636,14 +638,15 @@ func _run_of(path: String) -> Variant:
 	return m.run_id if m != null else null
 
 
-## The autosave ring entries: index, path, exists, ok, sequence, run_id. With verify_payload the
+## The autosave ring entries: index, path, exists, ok, newer, sequence, run_id. With verify_payload the
 ## payloads are checked too (autosave() does, so that a damaged entry is the one replaced first).
+## "newer" marks an entry that _write would refuse to replace (see _holds_newer).
 func _autosave_heads(verify_payload: bool = false) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var mode := RSaveContainer.Read.CHECK if verify_payload else RSaveContainer.Read.HEAD
 	for i in maxi(1, autosave_count):
 		var p := autosave_dir().path_join("autosave-%d%s" % [i, EXTENSION])
-		var h := {"index": i, "path": p, "exists": FileAccess.file_exists(p), "ok": false, "sequence": -1, "run_id": ""}
+		var h := {"index": i, "path": p, "exists": FileAccess.file_exists(p), "ok": false, "newer": false, "sequence": -1, "run_id": ""}
 		if h["exists"]:
 			var c := RSaveContainer.from_file(p, limits, mode)
 			var m := _meta_of(c) if c.error == RSaveError.Code.OK else null
@@ -651,8 +654,32 @@ func _autosave_heads(verify_payload: bool = false) -> Array[Dictionary]:
 				h["ok"] = true
 				h["sequence"] = m.sequence
 				h["run_id"] = m.run_id
+				h["newer"] = c.schema_version > schema_version
+			else:
+				h["newer"] = _holds_newer(p)
 		out.append(h)
 	return out
+
+
+## The index of the ring entry with the lowest sequence among the entries whose "newer" flag equals
+## newer (a damaged or unreadable one first), or -1 when there is none.
+static func _oldest_autosave(heads: Array[Dictionary], newer: bool) -> int:
+	var target := -1
+	var oldest := 0x7FFFFFFFFFFFFFFF
+	for h in heads:
+		if h["exists"] and h["newer"] == newer and int(h["sequence"]) < oldest:
+			oldest = int(h["sequence"])
+			target = h["index"]
+	return target
+
+
+## True when the file at path holds a save that _write refuses to replace without overwrite_newer: one
+## of a newer schema version, or one written by a newer Ronin Save. Reads the checked header only.
+func _holds_newer(path: String) -> bool:
+	var old := RSaveContainer.from_file(path, limits, RSaveContainer.Read.HEAD)
+	if old.error == RSaveError.Code.UNSUPPORTED_CONTAINER:
+		return true
+	return old.error == RSaveError.Code.OK and old.schema_version > schema_version
 
 
 func _autosave_heads_newest_first() -> Array[Dictionary]:
@@ -728,19 +755,29 @@ func _restore(from_path: String, to_path: String) -> void:
 	writer.write(to_path, bytes, _is_good_file, quarantine_dir())
 
 
+## Keep the keep_quarantined files most recently moved to quarantine and delete the rest. The order is
+## the time written in each name (when the file was quarantined), not the modified time: a rename keeps
+## the modified time of the damaged save, which can be older than every file already there, and the
+## file just quarantined must not be the one deleted.
 func _prune_quarantine() -> void:
 	var dir := DirAccess.open(quarantine_dir())
 	if dir == null:
 		return
+	var keep := maxi(0, keep_quarantined)
 	var files: Array[String] = []
 	for f in dir.get_files():
 		if f.ends_with(".damaged"):
 			files.append(f)
-	if files.size() <= keep_quarantined:
+	if files.size() <= keep:
 		return
-	files.sort_custom(func(a: String, b: String) -> bool:
-		return FileAccess.get_modified_time(quarantine_dir().path_join(a)) < FileAccess.get_modified_time(quarantine_dir().path_join(b)))
-	for i in files.size() - keep_quarantined:
+	var order := {}
+	for f in files:
+		var m := _quarantine_name.search(f)
+		var stamp := m.get_string(1) if m != null else "00000000T000000"
+		var n := m.get_string(2).to_int() if m != null and m.get_string(2) != "" else 1
+		order[f] = "%s-%09d-%020d" % [stamp, n, FileAccess.get_modified_time(quarantine_dir().path_join(f))]
+	files.sort_custom(func(a: String, b: String) -> bool: return order[a] < order[b])
+	for i in files.size() - keep:
 		DirAccess.remove_absolute(quarantine_dir().path_join(files[i]))
 
 

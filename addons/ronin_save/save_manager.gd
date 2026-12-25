@@ -49,6 +49,13 @@ func _ready() -> void:
 	_last_ticks = Time.get_ticks_usec()
 
 
+func _notification(what: int) -> void:
+	# _process does not run while the tree is paused: restart the clock, or the first frame after the
+	# pause would count up to a quarter second of it.
+	if what == NOTIFICATION_UNPAUSED:
+		_last_ticks = Time.get_ticks_usec()
+
+
 func _process(_delta: float) -> void:
 	# Real time (unaffected by Engine.time_scale), at most a quarter second per frame so that a
 	# debugger break or a suspended laptop does not add hours of play.

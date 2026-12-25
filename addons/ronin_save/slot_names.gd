@@ -36,8 +36,8 @@ static func is_valid(id: String) -> bool:
 
 
 ## Turn text a player typed into a valid id: forbidden characters become "-", edges are trimmed,
-## device names get "-save", the reserved prefix gets "save-", long names are cut. Empty text gives
-## "save".
+## device names get "-save" after the name ("con.txt" gives "con-save.txt"), the reserved prefix gets
+## "save-", long names are cut. Empty text gives "save".
 static func from_title(text: String) -> String:
 	var out := ""
 	for i in text.length():
@@ -47,8 +47,11 @@ static func from_title(text: String) -> String:
 	out = out.left(MAX_LENGTH).rstrip(". ")
 	if out == "":
 		return "save"
-	if _DEVICES.has(out.to_lower().get_slice(".", 0)):
-		out = out.left(MAX_LENGTH - 5) + "-save"
+	# The device check looks at the part before the first dot, so the mark goes there: "con.txt-save"
+	# would still be the device name "con".
+	var stem := out.get_slice(".", 0)
+	if _DEVICES.has(stem.to_lower()):
+		out = (stem + "-save" + out.substr(stem.length())).left(MAX_LENGTH).rstrip(". ")
 	if out.to_lower().begins_with(AUTOSAVE_PREFIX):
 		out = ("save-" + out).left(MAX_LENGTH).rstrip(". ")
 	return out

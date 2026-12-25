@@ -2,8 +2,10 @@ class_name RSaveThumbnail
 extends RefCounted
 ## PNG thumbnails for save slots. A thumbnail is stored in its own section of the file and covered by
 ## the header's SHA-256. Before Godot's PNG decoder sees the bytes, their structure is checked (the PNG
-## signature, an IHDR of sane size first, every chunk inside the data, IEND last), so a damaged or
-## hostile thumbnail is refused without the decoder printing errors.
+## signature, an IHDR of sane size first, every chunk inside the data, IEND last), so bytes that are not
+## a PNG, or a PNG cut short, are refused without the decoder printing errors. The compressed image data
+## inside the chunks is not checked: a crafted thumbnail with valid hashes and a broken image stream
+## makes Godot's decoder print errors, and decode() returns null.
 
 const MAX_SIDE := 1024
 const _SIGNATURE: Array[int] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
