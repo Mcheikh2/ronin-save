@@ -159,8 +159,9 @@ sequenceDiagram
     W->>D: rename path.tmp to path
 ```
 
-No step renames onto an existing file. On Windows, Godot's rename deletes the target first, so such a
-rename would not be atomic. Between any two steps, one of these is on disk:
+No step renames onto an existing file. Reports from reading the engine source say that on Windows
+Godot's rename deletes the target first, which would make such a rename non-atomic; the research probes
+did not test that timing directly. Between any two steps, one of these is on disk:
 
 * a complete, checked save under `path`,
 * a complete, checked save under `path.bak`,

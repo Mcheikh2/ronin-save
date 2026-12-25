@@ -24,7 +24,7 @@ The write paths differ, and three of them can lose the only save:
 | Game | How a save is written | What a crash or a damaged file can do |
 |---|---|---|
 | Agent Arena | `.tmp`, then remove the old file, then rename | A crash between the remove and the rename leaves only the `.tmp`, and the loader does not look at it. |
-| Empires | `.tmp`, then rename onto the old file | On Windows, Godot's rename deletes the target first, so a crash in between leaves only the `.tmp`. |
+| Empires | `.tmp`, then rename onto the old file | Reports from reading the engine source say Godot's rename on Windows deletes the target first; a crash in between would then leave only the `.tmp`. |
 | Factory | `FileAccess.open(path, WRITE)` on the slot itself | The old save is truncated before the new one is written. A crash mid-write loses the slot. |
 | Genesis | `.tmp`, then rename onto the old file; a second sidecar file for the slot list | The same Windows rename window, and the two files can disagree. |
 | Startup Wars | `FileAccess.open(path, WRITE)` on the slot itself; the game deletes the autosave when a run ends | A crash mid-write loses the slot. |

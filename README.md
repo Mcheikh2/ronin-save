@@ -86,7 +86,8 @@ catches damage, not a determined player), and C# projects (C# was not tried).
    registers the `RSave*` class names. There is no plugin to enable: the addon has no `plugin.cfg`.
 
 The release zip `ronin-save-addon-0.1.0.zip` (built into the studio's `builds/ronin-save/` folder) holds
-exactly that folder, with the licence and notices.
+only `addons/ronin_save/`, with the licence and notices inside that folder. Unzip it in your project's
+folder for step 1.
 
 ## Use
 
@@ -187,9 +188,10 @@ run, on 2026-12-25 with Godot 4.5.1 on Windows 11: **59 passed, 0 failed**. Amon
 
 ## Performance
 
-From `tests/bench.gd` on a Ryzen 9 7900X (median of 7 runs; binary form with Zstandard; full tables
-and method in [docs/BENCHMARKS.md](docs/BENCHMARKS.md)). The payloads are synthetic, shaped like the
-saves of the studio's games:
+From `tests/bench.gd` on a Ryzen 9 7900X with the Godot 4.5.1 editor binary, which keeps Godot's debug
+features on (median of 7 runs; binary form with Zstandard; full tables and method in
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md)). Exported release builds were not measured. The payloads are
+synthetic, shaped like the saves of the studio's games:
 
 | Payload | File | `save_slot` | `load_slot` |
 |---|---|---|---|

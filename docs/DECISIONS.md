@@ -83,8 +83,10 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
 
 * **Decision:** write `.tmp`, flush, read it back and compare. Then move the current file to `.bak` (or
   to the quarantine when it is damaged), then rename `.tmp` into place.
-* **Why:** on Windows, Godot's rename onto an existing file deletes the target first, so that replace is
-  not atomic. With this order, a complete checked save is on disk at every moment.
+* **Why:** reports from reading the engine source say that on Windows, Godot's rename onto an existing
+  file deletes the target first, which would make that replace non-atomic. The research probes did not
+  test the timing directly, so the writer avoids the case altogether. With this order, a complete
+  checked save is on disk at every moment.
 * **Tests:** a crash after each of the 8 stages, torn writes of 40 lengths, failed flushes, read-backs and
   renames, two crashes in a row, and a separate Godot process killed 8 times at random moments.
 * **Accepted limit:** GDScript cannot call `fsync`, so the guarantee covers a crash or a kill, not a
@@ -222,8 +224,10 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
 
 ### D23. The release is an addon zip made with `git archive`, not a Godot export
 
-* **Decision:** `builds/ronin-save/` holds `ronin-save-addon-0.1.0.zip` (the addon folder with the
-  licence and notices) and a source zip of the whole repository.
+* **Decision:** `builds/ronin-save/` holds `ronin-save-addon-0.1.0.zip` and a source zip of the whole
+  repository. The addon zip holds only `addons/ronin_save/`, with `LICENSE` and
+  `THIRD_PARTY_NOTICES.md` inside that folder, so unzipping it in a game's folder adds nothing at the
+  game's top level and the licence travels with the code.
 * **Why:** an addon is distributed as source. Godot export templates are not installed on this machine,
   so the demo cannot be exported here anyway.
 

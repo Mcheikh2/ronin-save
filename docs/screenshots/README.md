@@ -57,8 +57,9 @@ node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/11-benchmark.png --
 and `user://` kept inside the project, in `.godot-home/`. Outside the studio, use your own Godot 4.5
 binary in its place.
 
-Capture 11 ran at 15:10. After it, the library changed only in two doc comments (`limits.gd` and
-`codec.gd`; no code), and `tests/bench.gd` did not change. The later changes were to the demo (its
-folder became a variable for the input test), the test runner (it now waits for frames), the tests and
-the examples. Capture 10 is the last full test run before the release, on the same code as the release
-apart from documentation.
+Capture 11 ran at 15:10. After it, the library changed only in doc comments (`limits.gd`, `codec.gd`
+and `atomic_writer.gd`; no code), and `tests/bench.gd` did not change. The later changes were to the
+demo (its folder became a variable for the input test), the test runner (it now waits for frames), the
+tests and the examples. Capture 10 is the run of 15:53, on the same code as the release apart from
+documentation and one line of example output. The later full runs, in fresh clones, are listed in
+[../VERIFICATION.md](../VERIFICATION.md).

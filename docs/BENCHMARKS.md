@@ -8,7 +8,7 @@ first run is [docs/screenshots/11-benchmark.png](screenshots/11-benchmark.png).
 | | |
 |---|---|
 | Machine | AMD Ryzen 9 7900X (12 cores, 24 logical), Windows 11 Pro |
-| Engine | Godot 4.5.1-stable (official build, single precision), headless |
+| Engine | Godot 4.5.1-stable, the official editor binary (`Godot_v4.5.1-stable_win64_console.exe`, single precision), headless. The editor binary keeps Godot's debug features on. An exported release build, which turns them off, was not measured: export templates are not installed here. |
 | Date | 2026-12-25, 15:10 and 15:11 local time |
 | Commands | `bash "$GODOT_ISO" --headless --path . -s res://tests/bench.gd` (46.4 s), then `-s res://tests/bench_value_kinds.gd` |
 | Method | Each time is the median of 7 runs after one warm-up run, measured with `Time.get_ticks_usec()` around the call. Sizes are in KiB (1,024 bytes). |

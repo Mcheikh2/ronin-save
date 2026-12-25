@@ -1,21 +1,31 @@
 # Ronin Save (T07) - status
 
-Updated 2026-12-25. Status: **incomplete** (just started).
+Updated 2026-12-25. Status: **usable**. Version 0.1.0, tested on Windows 11 with Godot 4.5.1 only.
 
-## Plan
+## Where it stands
 
-1. Research competitors and Godot persistence pitfalls (research/ronin-save.md).
-2. Typed codec: explicit binary encoding and a readable JSON form, exact round trip (float bits).
-3. Container: magic, format version, schema version, lengths, SHA-256 of header+meta and of payload.
-4. Compression: measure Godot's modes on payloads modelled on the five wave-1 games; pick a default.
-5. Atomic writer: temp file, flush, read back and verify, previous file to .bak, rename; fault hooks.
-6. Store: manual slots, rotating autosaves, metadata, thumbnails, list/sort/copy/delete.
-7. Migrations (steps, dry run, fixtures of every version) and declared schemas.
-8. Recovery: .bak, then newest valid autosave of the same run; quarantine damaged files.
-9. Tests, fuzzing (count and seed recorded), benchmarks.
-10. Autoload manager with signals; archive-room demo; RoninCapture tour; termshots.
-11. Docs (README, API, ADOPTION, ARCHITECTURE, SECURITY, BENCHMARKS) and release zip.
+* The library in `addons/ronin_save/` is complete for 0.1.0: slots and the autosave ring, the typed
+  codec in a binary and a JSON form, the `.rsav` container with two SHA-256 hashes, Zstandard by
+  measurement, atomic writes, recovery, migrations with dry runs, schemas, limits and the `RoninSave`
+  autoload with signals.
+* Tests: **59 passed, 0 failed** (`tests/last-run.txt`, 15:53), and again in fresh clones at 15:56
+  and 16:00. Four fuzzers with fixed seeds, every single-bit flip, writes stopped at every stage, a
+  writer process killed at random moments, and the demo driven by real key and mouse events.
+* The demo (the archive room) runs headless and windowed. 9 demo captures and 2 terminal captures are in
+  `docs/screenshots/`.
+* Benchmarks are in `docs/BENCHMARKS.md`, and the worst cases of crafted files in `SECURITY.md`.
+* Release: `builds/ronin-save/` in the RONIN workspace holds the addon zip and the source zip, built with
+  `git archive` from the final commit, with `BUILD.txt` and `SHA256SUMS.txt`. The addon zip was
+  unzipped into an empty project, and the examples ran there.
+* Everything that was run, and what was not, is in `docs/VERIFICATION.md`.
+
+## Not verified
+
+Linux, macOS, mobile and the web; exported games (no export templates here); other Godot versions,
+double precision and C#; worker threads; power loss; the CI workflow; use in a real game.
 
 ## Next steps
 
-- Research, then engine probes for Godot 4.5.1 behaviour (rename on Windows, JSON floats, Logger).
+1. Move one wave-1 game to Ronin Save (docs/ADOPTION.md); Startup Wars or Agent Arena are the smallest.
+2. Run the tests on Linux and macOS (the CI workflow is written but has never run).
+3. Saving in the background on a worker thread (ROADMAP.md).

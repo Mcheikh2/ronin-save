@@ -10,10 +10,11 @@ extends RefCounted
 ##    the quarantine folder instead, so a damaged file never becomes the backup.
 ## 4. The temporary file is renamed to the target.
 ##
-## No step renames onto an existing file. On Windows, Godot's rename deletes the target first, so a
-## rename onto an existing file is not atomic; this order never needs it. Between any two steps the
-## folder holds a good save under the target name or under [code].bak[/code], and
-## [method RSaveStore.load_slot] looks in both. If the final rename fails, the backup is moved back.
+## No step renames onto an existing file. Reports from reading the engine source say that on Windows
+## Godot's rename deletes the target first, which would make such a rename non-atomic; this order never
+## needs it. Between any two steps the folder holds a good save under the target name or under
+## [code].bak[/code], and [method RSaveStore.load_slot] looks in both. If the final rename fails, the
+## backup is moved back.
 ##
 ## Limits: GDScript cannot ask the operating system to flush its own cache to the disk (no fsync), so
 ## the guarantee covers a game that crashes or is killed, not a power cut.
