@@ -6,6 +6,39 @@ All notable changes to this project are listed here. The format follows
 (container 1, binary form 1, JSON form 1), and any later release must keep reading files of these
 versions.
 
+## [0.1.1] - 2026-12-25
+
+Fixes from the independent review (VERIFICATION.md). The file format did not change: 0.1.0 and 0.1.1
+read and write the same files.
+
+### Fixed
+
+* **JSON form and control characters.** A string holding U+000B was written as `\v`, which JSON does
+  not have, so a JSON-encoded save or export holding one could not be read back; over a good save, the
+  next load restored the backup and quarantined the new save. U+0001 to U+001F that JSON needs escaped
+  were also written raw. They are now written as `\u00XX`.
+* **Escaped NUL in JSON.** A `\u0000` escape made Godot's parser print an engine error and replace the
+  character; it is now refused with `DECODE_FAILED`.
+* **Autosave ring and newer saves.** An autosave of a newer schema or container (left by a later build
+  of the game) blocked the ring: once it was full, every autosave failed with `NEWER_ON_DISK`. Such
+  entries are now passed over.
+* **`copy_slot` onto a newer container.** It moved a slot written by a newer Ronin Save to the
+  quarantine as damaged; it now fails with `NEWER_ON_DISK`, as `save_slot` does.
+* **Quarantine pruning.** The file a load had just quarantined could be deleted at once, because the
+  order used the modified time, which a rename keeps. The order is now the time written in each name.
+  A negative `keep_quarantined` no longer breaks pruning.
+* **`RSaveSlotNames.from_title`** turned `CON.txt` into `CON.txt-save`, which is still a device name
+  and not a valid id. It now gives `CON-save.txt`.
+* **Playtime and pauses.** Each pause of the scene tree added up to 0.25 s of playtime.
+
+### Changed
+
+* Docs: SECURITY.md no longer says damaged files are never deleted (the quarantine keeps 8), explains
+  that lowering the limits in an update affects saves already on disk, says what the worst-case memory
+  figures count, and lists the PNG decoder's messages on a crafted thumbnail. The `RSaveThumbnail`
+  doc comment no longer claims the decoder never prints.
+* Tests: 61 (two new store tests, and new checks in five others).
+
 ## [0.1.0] - 2026-12-25
 
 The first release.

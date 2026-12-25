@@ -83,7 +83,7 @@ A store works without the scene tree, so tools and tests can use it directly:
 | `limits` | see below | An `RSaveLimits`. |
 | `validate_on_save` | true | Refuse to write data that does not match the schema, so a bad save never replaces a good one. |
 | `recover_from_other_runs` | false | When a slot's run cannot be told, allow recovery from any run's newest autosave. |
-| `keep_quarantined` | 8 | How many damaged files the quarantine folder keeps. |
+| `keep_quarantined` | 8 | How many damaged files the quarantine folder keeps: the most recently quarantined ones (by the time in their names). Older ones are deleted. |
 
 ### Saving
 
@@ -97,7 +97,9 @@ A store works without the scene tree, so tools and tests can use it directly:
   * `overwrite_newer`: true to replace a save written by a newer version of the game. Without it, the
     call fails with `NEWER_ON_DISK`.
 * `autosave(data, info := {}) -> RSaveResult` writes the oldest or a damaged entry of the ring. With two
-  or more entries it never overwrites the newest, and it never touches a manual slot.
+  or more entries it never overwrites the newest, and it never touches a manual slot. An entry that holds
+  a save of a newer version (left by a later build of the game) is passed over; only when every entry
+  holds one does the call fail with `NEWER_ON_DISK`.
 
 The created time and the save count of a slot carry over when it is overwritten.
 
@@ -121,7 +123,8 @@ The created time and the save count of a slot carry over when it is overwritten.
   * `Sort` is one of `SAVED_NEWEST`, `SAVED_OLDEST`, `TITLE`, `PLAYTIME`, `CREATED_NEWEST` and `SLOT_ID`.
 * `slot_info(slot_id, verify_payload := true) -> RSaveSlotInfo` returns one entry.
 * `copy_slot(from_id, to_id, new_title := "") -> RSaveResult` copies a checked file without decoding it.
-  The copy gets a new title, `"<title> (copy)"` by default, and a new created time.
+  The copy gets a new title, `"<title> (copy)"` by default, and a new created time. Like `save_slot`, it
+  fails with `NEWER_ON_DISK` rather than replace a slot that holds a save of a newer version.
 * `delete_slot(slot_id) -> int` deletes the file, its backup and any leftover `.tmp`. It returns an
   `RSaveError.Code`, which is `NOT_FOUND` when there was nothing to delete.
 * `export_json(slot_id) -> RSaveResult` puts the slot's data, as stored and not migrated, in
@@ -289,7 +292,9 @@ You only need the codec directly for your own formats or tools.
 * `decode(png) -> Image` and `to_texture(png) -> ImageTexture` return null for bytes that are not a
   well-formed PNG.
 * `is_well_formed(png)` checks the PNG signature, the IHDR (at most 1024 x 1024) and the chunk layout
-  before Godot's decoder sees the bytes.
+  before Godot's decoder sees the bytes. It does not check the compressed image data: a crafted PNG
+  with a broken image stream passes, and Godot's decoder then prints errors while `decode()` returns
+  null.
 
 ### RSaveSlotNames
 
@@ -300,7 +305,9 @@ case-insensitive.
 
 * `normalize(id) -> String` returns the lower-case file form, or `""` when the id is not allowed.
 * `is_valid(id)` tests an id.
-* `from_title(text)` turns text that a player typed into a valid id.
+* `from_title(text)` turns text that a player typed into a valid id: forbidden characters become `-`,
+  a device name gets `-save` after it (`CON.txt` gives `CON-save.txt`), and the reserved prefix gets
+  `save-` in front.
 
 ### RSaveDiff
 

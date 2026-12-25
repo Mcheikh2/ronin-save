@@ -198,8 +198,10 @@ Every load returns an `RSaveResult` with:
   offer.
 
 Only damage moves a file aside: the codes in `RSaveError.DAMAGE`, which include a schema mismatch inside
-a file whose hashes hold. A newer file, a missing file or a failed migration never moves. The quarantine
-keeps the newest `keep_quarantined` files (8 by default). A load never writes migrated data back. It only
+a file whose hashes hold, and `TOO_LARGE` and `TOO_DEEP` (so lowering the limits in an update can move a
+big save aside: SECURITY.md). A newer file, a missing file or a failed migration never moves. The
+quarantine keeps the `keep_quarantined` files (8 by default) moved there most recently, by the time
+written in each name, and deletes older ones. A load never writes migrated data back. It only
 finishes an interrupted rename or copies a good backup back under the slot's name. The game writes the
 migrated data in the current version the next time it saves.
 
@@ -208,7 +210,8 @@ migrated data in the current version the next time it saves.
 `autosave()` writes to `autosave/autosave-N.rsav`, where N runs from 0 to `autosave_count - 1` (3 by
 default). It picks the first missing entry, else a damaged one, else the one with the lowest sequence
 number. With two or more entries it never overwrites the newest autosave, and it never touches a manual
-slot. Every autosave records the run id, so recovery uses only autosaves of the same playthrough.
+slot. Entries that hold a save of a newer schema or container (left by a later build of the game) are
+passed over; only when every entry holds one does the autosave fail with `NEWER_ON_DISK`. Every autosave records the run id, so recovery uses only autosaves of the same playthrough.
 `load_autosave()` loads the newest valid autosave and falls back to older ones and then to their backups.
 
 ## Migrations and schemas

@@ -27,6 +27,8 @@ after capture.
 | [09-json-export.png](09-json-export.png) | `chapter-1` exported as JSON: 108 lines in which ints, floats, `Vector2i`, `Color` and a typed `Dictionary[String, int]` keep their exact types and values. |
 | [10-tests.png](10-tests.png) | The full test suite: 59 passed, 0 failed, exit code 0. The notes show the counts and seeds of the fuzzers (50,000 mutated files, 10,000 resealed payloads, 240 compressed streams, 300 damaged slot folders), the 6,776 single-bit flips, the 40 stopped writes and the 8 killed writer processes. The `WARNING: Exponent too high` comes from Godot's own JSON parser on a hand-made hostile number; it is expected (SECURITY.md). |
 | [11-benchmark.png](11-benchmark.png) | The benchmark on five game-shaped payloads: encode and decode times of both forms, the size and speed of each compression mode, whole saves and loads through the store, and the slot listing. docs/BENCHMARKS.md explains the numbers. |
+| [review-restored-from-backup.png](review-restored-from-backup.png) | Captured by the independent review at 17:04 on the fixed code (commit `e4bbb19`): the same state as 06, `lantern-cave` recovered from its backup. The record card names the quarantined file, `lantern-cave.rsav.20261225T160422.damaged`; the UTC time in that name is what the quarantine now orders by. Every other frame of that run (01 to 09) was opened and matched its caption above. |
+| [review-tests.png](review-tests.png) | Captured by the independent review at 17:05 (16:05 UTC) on the fixed code: the full suite, **61 passed, 0 failed**, exit code 0, with the two new store tests (`test_quarantine_keeps_the_file_it_just_moved_there`, `test_saves_of_a_newer_version_are_passed_over_not_replaced`). Capture 10 is the builder's run of 0.1.0 (59 tests). |
 
 ## Commands
 
@@ -51,6 +53,20 @@ node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/10-tests.png --cwd 
 node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/11-benchmark.png --cwd . \
   --title "Ronin Save - benchmark" --width 1500 --max-lines 90 \
   -- bash '"$GODOT_ISO"' --headless --path . -s res://tests/bench.gd
+```
+
+The review captures, from the project folder at commit `e4bbb19`:
+
+```sh
+# review-restored-from-backup.png (17:04): the tour wrote its nine frames to a scratch folder, and
+# frame 06 was copied here unchanged
+bash "$RONIN_ROOT/tools/mem-guard.sh" 3
+bash "$GODOT_ISO" --path . --resolution 1600x900 -- --ronin-shots="E:/MCHEIKH - WORKSPACE/ronin-apps/godot-addons/ronin-save/scratch/shots"
+cp scratch/shots/06-restored-from-backup.png docs/screenshots/review-restored-from-backup.png
+# review-tests.png (17:05)
+node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/review-tests.png --cwd . \
+  --title "Ronin Save - full test suite (review, after the fixes)" --width 1500 --max-lines 100 \
+  -- bash '"$GODOT_ISO"' --headless --path . -s res://tests/run_tests.gd
 ```
 
 `$GODOT_ISO` is the studio's wrapper (`tools/godot-iso.sh`). It runs Godot 4.5.1 with its settings

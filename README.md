@@ -12,7 +12,7 @@ every picture in this README is listed with the command that made it in
 [docs/screenshots/README.md](docs/screenshots/README.md).*
 
 Ronin Save is a set of small classes in `addons/ronin_save/`. It has no native code, no editor plugin and
-no dependencies besides Godot. Version 0.1.0 has been tested on Windows 11 with Godot 4.5.1 only.
+no dependencies besides Godot. Version 0.1.1 has been tested on Windows 11 with Godot 4.5.1 only.
 
 | You need | Ronin Save gives you | Class |
 |---|---|---|
@@ -85,7 +85,7 @@ catches damage, not a determined player), and C# projects (C# was not tried).
 3. Open the project in the editor once, or run `godot --headless --path . --import`, so that Godot
    registers the `RSave*` class names. There is no plugin to enable: the addon has no `plugin.cfg`.
 
-The release zip `ronin-save-addon-0.1.0.zip` (built into the studio's `builds/ronin-save/` folder) holds
+The release zip `ronin-save-addon-0.1.1.zip` (built into the studio's `builds/ronin-save/` folder) holds
 only `addons/ronin_save/`, with the licence and notices inside that folder. Unzip it in your project's
 folder for step 1.
 
@@ -169,7 +169,8 @@ godot --headless --path . -s res://tests/run_tests.gd
 ```
 
 The exit code is the number of failed tests, and the report goes to `tests/last-run.txt`. The last full
-run, on 2026-12-25 with Godot 4.5.1 on Windows 11: **59 passed, 0 failed**. Among them:
+run, on 2026-12-25 with Godot 4.5.1 on Windows 11, after the independent review's fixes: **61 passed,
+0 failed**. Among them:
 
 * every type round-trips exactly in both forms, including 2,000 random float bit patterns, NaN payloads,
   -0.0 and subnormals;
@@ -185,6 +186,8 @@ run, on 2026-12-25 with Godot 4.5.1 on Windows 11: **59 passed, 0 failed**. Amon
 * the demo's keys and clicks, sent as input events to the running scene.
 
 [docs/VERIFICATION.md](docs/VERIFICATION.md) lists every command that was run and its result.
+[VERIFICATION.md](VERIFICATION.md) is the independent review: what it reproduced, the seven defects it
+found and fixed, and what is still open.
 
 ## Performance
 
@@ -224,11 +227,16 @@ bulk; plain Arrays and Dictionaries cost roughly 0.5 to 3 microseconds per eleme
 * **Strings cannot hold NUL or a lone surrogate**, because a Godot `String` cannot. Such text is refused.
 * **A signaling NaN inside a vector, transform or Color comes back quiet**, with the same payload:
   GDScript reads those components as 64-bit floats. Float scalars and packed float arrays keep every bit.
-* **Two engine messages on hand-made input.** Godot's JSON parser prints a warning for a number with an
-  exponent beyond +/-511, and its Deflate and gzip decoders print an error for a broken stream. Both
-  need a crafted file; the load still fails cleanly. See [SECURITY.md](SECURITY.md).
+* **Three engine messages on hand-made input.** Godot's JSON parser prints a warning for a number with
+  an exponent beyond +/-511, its Deflate and gzip decoders print an error for a broken stream, and its
+  PNG decoder prints errors when the game decodes a thumbnail whose image data is broken. All need a
+  crafted file; the load or decode still fails cleanly. See [SECURITY.md](SECURITY.md).
 * **Limits:** a crafted file within the default limits can make one load use about 256 MB of memory
-  and a few seconds. Lower `store.limits` for small devices or saves from strangers (SECURITY.md).
+  (Godot's own count; Windows saw about 240 MB more private bytes) and a few seconds. Lower
+  `store.limits` for small devices or saves from strangers, before release: saves already over a
+  lowered limit count as damaged (SECURITY.md).
+* **The quarantine keeps 8 files.** Damaged files are moved aside, not deleted at once, but the oldest
+  go when more than `keep_quarantined` have been moved there.
 * **CI has never run.** `.github/workflows/ci.yml` is written for Linux but was not run.
 
 ## Documentation
@@ -239,6 +247,7 @@ bulk; plain Arrays and Dictionaries cost roughly 0.5 to 3 microseconds per eleme
 * [docs/BENCHMARKS.md](docs/BENCHMARKS.md): sizes and times, and why Zstandard is the default
 * [docs/DECISIONS.md](docs/DECISIONS.md): the design decisions, the alternatives and the prior art
 * [docs/VERIFICATION.md](docs/VERIFICATION.md): what was run to check all of the above
+* [VERIFICATION.md](VERIFICATION.md): the independent review (wave 2) and its fixes
 * [SECURITY.md](SECURITY.md): the threat model, the limits and how to report a problem
 * [CHANGELOG.md](CHANGELOG.md) and [ROADMAP.md](ROADMAP.md)
 

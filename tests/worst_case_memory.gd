@@ -1,7 +1,8 @@
 ## Measures the memory and time that crafted save files can cost one load at the default RSaveLimits.
 ## Each file is built here with valid checksums (as an attacker could), then loaded through
-## RSaveStore.load_slot in a fresh Godot process, so the process's peak memory belongs to that load
-## alone. See SECURITY.md.
+## RSaveStore.load_slot in a fresh Godot process, so the peak that Godot's allocator counts
+## (OS.get_static_memory_peak_usage, filled in by debug builds only) belongs to that load alone. It is
+## not the operating system's view of the process. See SECURITY.md.
 ##   bash "$GODOT_ISO" --headless --path . -s res://tests/worst_case_memory.gd
 ## Results go to tests/worst-case-memory-last-run.txt.
 extends SceneTree

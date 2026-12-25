@@ -1,8 +1,10 @@
 # Decisions
 
-This file records the design decisions, the alternatives considered and the reasons. All were made on
-2026-12-25 while building 0.1.0, by the agent that built the project, working alone. The newest are at
-the end.
+This file records the design decisions, the alternatives considered and the reasons. D1 to D25 were
+made on 2026-12-25 while building 0.1.0, by the agent that built the project, working alone. D26 to D31
+were made the same day by the independent reviewer (verify agent, wave 2) while fixing the defects in
+VERIFICATION.md for 0.1.1; the reviewer also corrected D8, D10, D11, D13 and D23 where they no longer
+matched the code. The newest are at the end.
 
 ## Prior art
 
@@ -92,10 +94,12 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
 * **Accepted limit:** GDScript cannot call `fsync`, so the guarantee covers a crash or a kill, not a
   power cut.
 
-### D8. Damaged files go to a quarantine folder and are never deleted by a load
+### D8. Damaged files go to a quarantine folder, which keeps the newest 8
 
 * **Decision:** a damaged slot file that a recovery replaces is moved to
-  `quarantine/<file>.<UTC time>.damaged`. The newest 8 are kept (`keep_quarantined`).
+  `quarantine/<file>.<UTC time>.damaged`. The 8 most recently quarantined are kept (`keep_quarantined`);
+  moving a ninth there deletes the oldest. (The review corrected the title, which said "never deleted
+  by a load", and the order: see D28.)
 * **Why:** a player or a developer may still want the bytes, and the Agent Arena review found a game
   that silently overwrote an unreadable autosave. The limit keeps a looping failure from filling the
   disk.
@@ -118,14 +122,16 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
   quarantine.
 * **Why:** a file whose hashes hold but whose data breaks the schema was written by something other
   than this game's save path, because `validate_on_save` refuses such data. That means a hand edit, a
-  forged file or a game bug. The file is kept in the quarantine, so nothing is lost.
+  forged file or a game bug. The file is kept in the quarantine until `keep_quarantined` newer damaged
+  files push it out (D8).
 * **Not damage:** a newer schema or container, `NO_MIGRATION` and `MIGRATION_FAILED`. Those files are
   fine for another version of the game and are never moved.
 
 ### D11. Newer files are refused and never overwritten by default
 
 * **Decision:** loading a newer schema or container gives `NEWER_SCHEMA` or `UNSUPPORTED_CONTAINER`
-  with no fallback. Saving over one gives `NEWER_ON_DISK` unless `info.overwrite_newer` is true.
+  with no fallback. Saving over one gives `NEWER_ON_DISK` unless `info.overwrite_newer` is true, and so
+  does `copy_slot` onto one; `autosave` passes such ring entries over (D27).
 * **Why:** a player who goes back to an older version of the game must not lose a save from the newer
   one.
 
@@ -138,7 +144,8 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
 ### D13. Slot ids are case-insensitive, Windows-safe file names
 
 * **Decision:** ids are 1 to 64 characters long, with no characters that Windows refuses and no device
-  names (`con`, `nul`, `com1`...). They are stored in lower case. The `autosave` prefix is reserved.
+  names (`con`, `nul`, `com1`...), also before a dot (`con.txt`). They are stored in lower case. The
+  `autosave` prefix is reserved. `from_title` puts `-save` right after a device name (D29).
 * **Why:** a save made on Linux must still work on Windows. The Empires review found `?`, `con` and
   300-character names failing.
 
@@ -224,10 +231,10 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
 
 ### D23. The release is an addon zip made with `git archive`, not a Godot export
 
-* **Decision:** `builds/ronin-save/` holds `ronin-save-addon-0.1.0.zip` and a source zip of the whole
-  repository. The addon zip holds only `addons/ronin_save/`, with `LICENSE` and
-  `THIRD_PARTY_NOTICES.md` inside that folder, so unzipping it in a game's folder adds nothing at the
-  game's top level and the licence travels with the code.
+* **Decision:** `builds/ronin-save/` holds `ronin-save-addon-<version>.zip` (0.1.0 first, 0.1.1 after
+  the review) and a source zip of the whole repository. The addon zip holds only
+  `addons/ronin_save/`, with `LICENSE` and `THIRD_PARTY_NOTICES.md` inside that folder, so unzipping
+  it in a game's folder adds nothing at the game's top level and the licence travels with the code.
 * **Why:** an addon is distributed as source. Godot export templates are not installed on this machine,
   so the demo cannot be exported here anyway.
 
@@ -264,3 +271,57 @@ These Godot 4.5.1 behaviours were found while building and are handled or docume
   load succeeded 20 ms later. With the wait, 150 rounds failed none; every round had to wait, at most 35 ms.
 * **What it does not change:** the library. A load that meets a file another process is renaming fails
   with `IO_ERROR` and moves nothing aside (ARCHITECTURE.md, "Threads and processes").
+
+### D26. The JSON form writes control characters as \u00XX and refuses an escaped NUL (review)
+
+* **Decision:** after printing a document with `JSON.stringify` for each string, `to_json` scans the
+  text once. If a string held a control character that `JSON.stringify` gets wrong (it writes U+000B
+  as `\v`, which JSON does not have, and leaves U+0001 to U+0007 and U+000E to U+001F raw), the
+  document is printed again with those characters as `\u00XX`. `from_json` refuses a `\u0000` escape
+  before Godot's parser sees it.
+* **Why:** the review found that a JSON-encoded save holding a vertical tab could not be read back;
+  over a good save, the next load restored the backup and quarantined the new save. Godot's parser
+  turns `\u0000` into U+FFFD and prints an engine error, and a Godot String cannot hold NUL anyway.
+* **Alternative rejected:** quoting every string with a regular-expression check. It was correct but
+  made JSON encoding of 20,000 short strings about 30% slower (72-75 ms to 97-98 ms, measured back to
+  back); one scan of the finished document costs nothing measurable.
+
+### D27. The autosave ring passes over entries that hold a newer save (review)
+
+* **Decision:** `autosave()` picks, in order: a missing entry, a damaged one, the oldest entry that is
+  not newer; only when every entry holds a save of a newer schema or container does it name the oldest
+  of those, which `_write` then refuses with `NEWER_ON_DISK` (unless `overwrite_newer`).
+* **Why:** an autosave left by a later build of the game (a player who went back to an older version)
+  was the oldest entry forever, so every autosave failed once the ring was full. D11 still holds: the
+  newer file is never replaced.
+
+### D28. Quarantine pruning orders files by the time in their names (review)
+
+* **Decision:** `_prune_quarantine` sorts by the `YYYYMMDDTHHMMSS[-n]` stamp that
+  `RSaveAtomicWriter.quarantine` writes into each name, then by modified time, and clamps
+  `keep_quarantined` to zero or more.
+* **Why:** a rename keeps a file's modified time. A save damaged before the files already in the
+  quarantine looked older than all of them, so the file a load had just moved there was deleted at
+  once and `RSaveResult.quarantined` named a file that no longer existed.
+
+### D29. from_title marks the device name itself (review)
+
+* **Decision:** `from_title("CON.txt")` gives `CON-save.txt`.
+* **Why:** it gave `CON.txt-save`, which `normalize` still reads as the device name `con` and refuses,
+  so the "valid id" was not valid.
+* **Not handled (open):** names that Windows also treats as devices but this check does not know, such
+  as `con .txt` (a space before the dot) and `COM¹`. Changing `normalize` would change which existing
+  ids are valid, so it was left for the maintainers.
+
+### D30. Playtime restarts its clock when the tree is unpaused (review)
+
+* **Decision:** `RSaveManager` sets `_last_ticks` on `NOTIFICATION_UNPAUSED`.
+* **Why:** `_process` does not run while the tree is paused, so the first frame after a pause counted
+  up to 0.25 s of it. The API says playtime stops while the tree is paused.
+
+### D31. A review release is 0.1.1, built the same way as 0.1.0 (review)
+
+* **Decision:** the fixes above change the addon, so the zips in `builds/ronin-save/` were rebuilt
+  from the review commit as 0.1.1, with the commands of D23. The 0.1.0 zips were removed from that
+  folder; `git archive` at commit `37de36c` rebuilds them byte for byte.
+* **Why:** two different zips must not carry the same version.
