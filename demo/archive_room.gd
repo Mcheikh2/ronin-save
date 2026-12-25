@@ -591,7 +591,7 @@ func _draw_box(info: RSaveSlotInfo, r: Rect2) -> void:
 	draw_rect(holder, S.STEEL)
 	var p := holder.grow(-2.0)
 	draw_rect(p, S.PAPER)
-	var photo := Rect2(p.position + Vector2(6, 6), Vector2(108, 72))
+	var photo := box_photo(r)
 	var tex := _thumb(info, false)
 	if tex != null:
 		draw_texture_rect(tex, photo, false)
@@ -620,13 +620,28 @@ func _draw_box(info: RSaveSlotInfo, r: Rect2) -> void:
 	S.text(self, Vector2(p.position.x + 6, p.position.y + 99), S.fit(status[0], p.size.x - 12, 11), 11, status[1], S.MEDIUM)
 	if kind != "":
 		S.text_right(self, p.end.x - 6, p.position.y + 18, kind, 11, S.INK_FAINT, S.MEDIUM)
+	# The stamps go on the picture, which they fit inside, so the label text beside it stays readable.
 	if info.status == RSaveSlotInfo.Status.DAMAGED or info.status == RSaveSlotInfo.Status.RECOVERABLE:
-		S.stamp(self, Vector2(r.position.x + 196, r.position.y + 92), "DAMAGED", S.RED, 22, -8.0)
+		S.stamp(self, photo.get_center(), "DAMAGED", S.RED, BOX_STAMPS["DAMAGED"][0], BOX_STAMPS["DAMAGED"][1])
 	elif restored.has(info.slot_id):
-		S.stamp(self, Vector2(r.position.x + 196, r.position.y + 92), "RESTORED", S.GREEN, 20, -6.0)
+		S.stamp(self, photo.get_center(), "RESTORED", S.GREEN, BOX_STAMPS["RESTORED"][0], BOX_STAMPS["RESTORED"][1])
 	if selected:
 		S.frame(self, r.grow(4.0), S.INK, 3.0)
 		draw_rect(Rect2(r.position.x + 8, r.end.y + 1, 46, 7), S.PAPER)
+
+
+## Size and turn of the stamps on a shelf box, which sit on its picture.
+const BOX_STAMPS := {"DAMAGED": [14, -8.0], "RESTORED": [13, -6.0]}
+
+
+## The picture on a shelf box drawn at r.
+static func box_photo(r: Rect2) -> Rect2:
+	return Rect2(r.position + Vector2(18, 40), Vector2(108, 72))
+
+
+## The label text beside the picture: slot id, title, day and playtime, schema and file size.
+static func box_label(r: Rect2) -> Rect2:
+	return Rect2(r.position.x + 136, r.position.y + 34, r.size.x - 154, 84)
 
 
 func _status_line(info: RSaveSlotInfo) -> Array:
@@ -638,6 +653,8 @@ func _status_line(info: RSaveSlotInfo) -> Array:
 		RSaveSlotInfo.Status.NEWER:
 			var gv := info.meta.game_version if info.meta != null else "?"
 			return ["WRITTEN BY GAME %s - LEFT ALONE" % gv, S.INK_SOFT]
+		RSaveSlotInfo.Status.OVER_LIMITS:
+			return ["OVER THIS BUILD'S LIMITS - KEPT AS IT IS", S.INK_SOFT]
 	if restored.has(info.slot_id):
 		return ["RESTORED FROM %s" % str(restored[info.slot_id]).to_upper(), S.GREEN]
 	if info.needs_migration:
@@ -737,6 +754,8 @@ func _card_details() -> void:
 			status = "the file passes every check (header, metadata, picture and payload hashes)"
 		RSaveSlotInfo.Status.NEWER:
 			status = "written by a newer game (schema v%d); this build reads up to v%d and leaves it alone" % [info.schema_version, Expedition.VERSION]
+		RSaveSlotInfo.Status.OVER_LIMITS:
+			status = "over this build's limits (%s); the file is kept as it is, never moved aside, and loads with the limits it was written under" % info.over_limit
 		_:
 			status = "the file fails its check: %s (%s)." % [RSaveError.name_of(info.error), info.detail]
 			status += " Its backup passes; loading restores it." if info.backup_ok else " No backup passes; loading falls back to an autosave of the same run."

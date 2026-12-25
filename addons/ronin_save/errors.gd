@@ -10,7 +10,7 @@ enum Code {
 	OK = 0,
 	NOT_FOUND = 1, ## No file for this slot.
 	IO_ERROR = 2, ## The file exists but could not be opened or read.
-	TOO_LARGE = 3, ## The file, or its payload once decompressed, is larger than the configured limit.
+	TOO_LARGE = 3, ## Data refused for its size: a save, metadata or JSON text over [RSaveLimits]. A file on disk over the limits is [constant OVER_LIMITS] instead.
 	NOT_A_SAVE = 4, ## The file does not start with the Ronin Save signature.
 	TRUNCATED = 5, ## The file is shorter than its header says.
 	EXTRA_BYTES = 6, ## The file is longer than its header says.
@@ -25,7 +25,7 @@ enum Code {
 	MIGRATION_FAILED = 15, ## A migration step returned an error or a value that is not a Dictionary.
 	SCHEMA_MISMATCH = 16, ## The data does not match the declared schema.
 	UNSUPPORTED_TYPE = 17, ## A value that cannot be saved: Object, Callable, Signal, RID or Projection.
-	TOO_DEEP = 18, ## Nested deeper than the limit, or the data contains itself.
+	TOO_DEEP = 18, ## Data to save nested deeper than the limit, or containing itself. A file on disk nested too deep is [constant OVER_LIMITS] instead.
 	INVALID_SLOT = 19, ## The slot id is not allowed.
 	WRITE_FAILED = 20, ## The temporary file could not be written.
 	VERIFY_FAILED = 21, ## The temporary file did not read back byte for byte.
@@ -33,20 +33,28 @@ enum Code {
 	NEWER_ON_DISK = 23, ## The slot holds a save from a newer version; it was not overwritten.
 	INVALID_ARGUMENT = 24, ## A call was made with arguments the library cannot use.
 	SIMULATED_CRASH = 25, ## A test hook stopped a write, as if the game had been killed.
+	## The file is larger, or holds more or deeper data, than this store's [RSaveLimits] accept, though
+	## nothing shows it is damaged: typically a save written before a game update lowered a limit.
+	## [member RSaveResult.over_limit] names the limit. The file keeps its slot: it is not quarantined,
+	## pruned or overwritten by an autosave, and a load does not fall back past it to an older save.
+	## Load it once with raised limits ([method RSaveStore.load_slot] takes them) or ask the player.
+	OVER_LIMITS = 26,
+	ALREADY_IMPORTED = 27, ## [method RSaveStore.import_legacy]: this legacy file was imported before, unchanged.
+	SLOT_IN_USE = 28, ## [method RSaveStore.import_legacy]: the target slot already holds a save; nothing was written.
 }
 
-## Codes that mean the file is damaged (as opposed to missing, newer, or a failed write).
+## Codes that mean the file is damaged (as opposed to missing, newer, over the limits, or a failed
+## write). Only files that fail with one of these are moved to the quarantine folder.
 const DAMAGE: Array[int] = [
-	Code.TOO_LARGE, Code.NOT_A_SAVE, Code.TRUNCATED, Code.EXTRA_BYTES, Code.HEADER_CORRUPT,
-	Code.PAYLOAD_CORRUPT, Code.DECOMPRESS_FAILED, Code.DECODE_FAILED, Code.META_INVALID,
-	Code.SCHEMA_MISMATCH, Code.TOO_DEEP,
+	Code.NOT_A_SAVE, Code.TRUNCATED, Code.EXTRA_BYTES, Code.HEADER_CORRUPT, Code.PAYLOAD_CORRUPT,
+	Code.DECOMPRESS_FAILED, Code.DECODE_FAILED, Code.META_INVALID, Code.SCHEMA_MISMATCH,
 ]
 
 const _DEFAULT_MESSAGES: Dictionary[int, String] = {
 	Code.OK: "",
 	Code.NOT_FOUND: "There is no save in this slot.",
 	Code.IO_ERROR: "The save could not be read from the disk.",
-	Code.TOO_LARGE: "This save is damaged and cannot be loaded.",
+	Code.TOO_LARGE: "The game could not be saved because the save is too large. Your previous save is safe.",
 	Code.NOT_A_SAVE: "This save is damaged and cannot be loaded.",
 	Code.TRUNCATED: "This save is damaged and cannot be loaded.",
 	Code.EXTRA_BYTES: "This save is damaged and cannot be loaded.",
@@ -61,7 +69,7 @@ const _DEFAULT_MESSAGES: Dictionary[int, String] = {
 	Code.MIGRATION_FAILED: "This save is from an older version of the game and could not be updated.",
 	Code.SCHEMA_MISMATCH: "This save is damaged and cannot be loaded.",
 	Code.UNSUPPORTED_TYPE: "The game could not be saved because of an internal error.",
-	Code.TOO_DEEP: "This save is damaged and cannot be loaded.",
+	Code.TOO_DEEP: "The game could not be saved because of an internal error. Your previous save is safe.",
 	Code.INVALID_SLOT: "That save name cannot be used.",
 	Code.WRITE_FAILED: "The game could not be saved. Your previous save is safe.",
 	Code.VERIFY_FAILED: "The game could not be saved. Your previous save is safe.",
@@ -69,6 +77,9 @@ const _DEFAULT_MESSAGES: Dictionary[int, String] = {
 	Code.NEWER_ON_DISK: "This slot holds a save from a newer version of the game, so it was not overwritten.",
 	Code.INVALID_ARGUMENT: "The game could not be saved because of an internal error.",
 	Code.SIMULATED_CRASH: "The save was interrupted.",
+	Code.OVER_LIMITS: "This save is larger than this version of the game can load. It has been kept as it is.",
+	Code.ALREADY_IMPORTED: "This save was already imported.",
+	Code.SLOT_IN_USE: "That save slot is already in use, so nothing was overwritten.",
 }
 
 static var _messages: Dictionary[int, String] = _DEFAULT_MESSAGES.duplicate()

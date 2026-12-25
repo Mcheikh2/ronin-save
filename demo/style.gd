@@ -97,14 +97,26 @@ static func frame(ci: CanvasItem, r: Rect2, color: Color, width: float = 1.0) ->
 static func stamp(ci: CanvasItem, center: Vector2, word: String, color: Color, size: int = 24, angle_deg: float = -7.0) -> void:
 	var ink := Color(color, 0.9)
 	var spacing := size * 0.22
-	var w := spaced_width(word, size, spacing) + size * 1.1
-	var h := size * 1.75
+	var outer := Rect2(-_stamp_size(word, size) / 2.0, _stamp_size(word, size))
 	ci.draw_set_transform(center, deg_to_rad(angle_deg), Vector2.ONE)
-	var outer := Rect2(-w / 2.0, -h / 2.0, w, h)
 	ci.draw_rect(outer, ink, false, 3.0)
 	ci.draw_rect(outer.grow(-5.0), ink, false, 1.0)
-	spaced(ci, Vector2(-w / 2.0 + size * 0.55, size * 0.36), word, size, ink, spacing)
+	spaced(ci, Vector2(outer.position.x + size * 0.55, size * 0.36), word, size, ink, spacing)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## The screen area a stamp covers, its turned border included (half of its 3 px line outside it).
+static func stamp_bounds(center: Vector2, word: String, size: int, angle_deg: float) -> Rect2:
+	var half := _stamp_size(word, size) / 2.0 + Vector2(1.5, 1.5)
+	var turn := Transform2D(deg_to_rad(angle_deg), center)
+	var out := Rect2(turn * -half, Vector2.ZERO)
+	for corner in [Vector2(half.x, -half.y), half, Vector2(-half.x, half.y)]:
+		out = out.expand(turn * corner)
+	return out
+
+
+static func _stamp_size(word: String, size: int) -> Vector2:
+	return Vector2(spaced_width(word, size, size * 0.22) + size * 1.1, size * 1.75)
 
 
 ## Diagonal hatching inside a rect (an empty photo corner, unexplored map).

@@ -57,6 +57,15 @@ var thumbnail := PackedByteArray()
 var raw_payload := PackedByteArray()
 ## True once the payload hash was checked (CHECK and FULL reads).
 var payload_checked: bool = false
+## True once the header, metadata and thumbnail matched their SHA-256 and the header was understood
+## (a container version, encoding, compression and flags this library reads), so that what it says can
+## be trusted. It stays true when a read then stops with [constant RSaveError.Code.OVER_LIMITS] at the
+## file or payload size, so the metadata of such a file can still be shown.
+var head_checked: bool = false
+## The [RSaveLimits] property the file is over when [member error] is
+## [constant RSaveError.Code.OVER_LIMITS] ("max_file_bytes", "max_payload_bytes", "max_meta_bytes" or
+## "max_thumbnail_bytes"); "" otherwise.
+var over_limit: String = ""
 ## [enum RSaveError.Code], 0 when the file passed every check the read mode asked for.
 var error: int = RSaveError.Code.OK
 var error_detail: String = ""
@@ -104,6 +113,9 @@ static func pack(schema: int, payload_encoding: int, compression_mode: int, meta
 
 
 ## Read and check a file. Never prints an engine error: every problem lands in [member error].
+## A file over [param limits] fails with [constant RSaveError.Code.OVER_LIMITS], never with a damage
+## code: sections over their limit are not read, so damage inside them cannot be seen. Damage that the
+## read does see first (a wrong length, a header or payload that fails its hash) is reported as such.
 static func from_file(path: String, limits: RSaveLimits, mode: int = Read.FULL) -> RSaveContainer:
 	var c := RSaveContainer.new()
 	if not FileAccess.file_exists(path):
@@ -112,10 +124,8 @@ static func from_file(path: String, limits: RSaveLimits, mode: int = Read.FULL) 
 	if f == null:
 		return c._failed(RSaveError.Code.IO_ERROR, "could not open %s (error %d)" % [path.get_file(), FileAccess.get_open_error()])
 	c.file_size = f.get_length()
-	if c.file_size > limits.max_file_bytes:
-		return c._failed(RSaveError.Code.TOO_LARGE, "the file is %d bytes, over the limit of %d" % [c.file_size, limits.max_file_bytes])
 	var head := f.get_buffer(mini(c.file_size, HEADER_SIZE))
-	if not c._parse_head(head, limits):
+	if not c._parse_head(head) or not c._sections_within(limits):
 		return c
 	var ext := _read_exactly(f, c.header_size - HEADER_SIZE)
 	c.meta_bytes = _read_exactly(f, c.meta_length)
@@ -124,7 +134,11 @@ static func from_file(path: String, limits: RSaveLimits, mode: int = Read.FULL) 
 		return c._failed(RSaveError.Code.IO_ERROR, "the header sections could not be read")
 	if not c._check_head_hash(head, ext):
 		return c
+	# The file limit bounds what is read: the payload of a file over it is not read, not even hashed.
+	if c.file_size > limits.max_file_bytes:
+		return c._over("max_file_bytes", "the file is %d bytes, over the limit of %d" % [c.file_size, limits.max_file_bytes])
 	if mode == Read.HEAD:
+		c._payload_within(limits)
 		return c
 	if mode == Read.CHECK:
 		var ctx := HashingContext.new()
@@ -139,6 +153,7 @@ static func from_file(path: String, limits: RSaveLimits, mode: int = Read.FULL) 
 		if ctx.finish() != c.payload_sha256:
 			return c._failed(RSaveError.Code.PAYLOAD_CORRUPT, "the payload does not match its SHA-256")
 		c.payload_checked = true
+		c._payload_within(limits)
 		return c
 	var stored := _read_exactly(f, c.payload_length)
 	if stored.size() != c.payload_length:
@@ -157,10 +172,8 @@ static func _read_exactly(f: FileAccess, n: int) -> PackedByteArray:
 static func from_bytes(bytes: PackedByteArray, limits: RSaveLimits, mode: int = Read.FULL) -> RSaveContainer:
 	var c := RSaveContainer.new()
 	c.file_size = bytes.size()
-	if c.file_size > limits.max_file_bytes:
-		return c._failed(RSaveError.Code.TOO_LARGE, "the file is %d bytes, over the limit of %d" % [c.file_size, limits.max_file_bytes])
 	var head := bytes.slice(0, mini(c.file_size, HEADER_SIZE))
-	if not c._parse_head(head, limits):
+	if not c._parse_head(head) or not c._sections_within(limits):
 		return c
 	var at := c.header_size
 	var ext := bytes.slice(HEADER_SIZE, at)
@@ -170,13 +183,17 @@ static func from_bytes(bytes: PackedByteArray, limits: RSaveLimits, mode: int = 
 	at += c.thumbnail_length
 	if not c._check_head_hash(head, ext):
 		return c
+	if c.file_size > limits.max_file_bytes:
+		return c._over("max_file_bytes", "the file is %d bytes, over the limit of %d" % [c.file_size, limits.max_file_bytes])
 	if mode == Read.HEAD:
+		c._payload_within(limits)
 		return c
 	var stored := bytes.slice(at, at + c.payload_length)
 	if mode == Read.CHECK:
 		if sha256(stored) != c.payload_sha256:
 			return c._failed(RSaveError.Code.PAYLOAD_CORRUPT, "the payload does not match its SHA-256")
 		c.payload_checked = true
+		c._payload_within(limits)
 		return c
 	c._finish_payload(stored, limits)
 	return c
@@ -237,7 +254,7 @@ static func _head_hash(head: PackedByteArray, meta: PackedByteArray, thumb: Pack
 	return ctx.finish()
 
 
-func _parse_head(head: PackedByteArray, limits: RSaveLimits) -> bool:
+func _parse_head(head: PackedByteArray) -> bool:
 	var n := head.size()
 	for i in mini(n, MAGIC.size()):
 		if head[i] != MAGIC[i]:
@@ -268,8 +285,24 @@ func _parse_head(head: PackedByteArray, limits: RSaveLimits) -> bool:
 	if expected < file_size:
 		_failed(RSaveError.Code.EXTRA_BYTES, "the file is %d bytes, its header describes %d" % [file_size, expected])
 		return false
-	if meta_length > limits.max_meta_bytes or thumbnail_length > limits.max_thumbnail_bytes:
-		_failed(RSaveError.Code.TOO_LARGE, "the metadata or thumbnail is over its limit")
+	return true
+
+
+# The metadata and thumbnail are read whole to check the header hash, so their limits apply before
+# that check: a file with a section over its limit is reported OVER_LIMITS, unchecked.
+func _sections_within(limits: RSaveLimits) -> bool:
+	if meta_length > limits.max_meta_bytes:
+		_over("max_meta_bytes", "the metadata is %d bytes, over the limit of %d" % [meta_length, limits.max_meta_bytes])
+		return false
+	if thumbnail_length > limits.max_thumbnail_bytes:
+		_over("max_thumbnail_bytes", "the thumbnail is %d bytes, over the limit of %d" % [thumbnail_length, limits.max_thumbnail_bytes])
+		return false
+	return true
+
+
+func _payload_within(limits: RSaveLimits) -> bool:
+	if raw_length > limits.max_payload_bytes:
+		_over("max_payload_bytes", "the payload decompresses to %d bytes, over the limit of %d" % [raw_length, limits.max_payload_bytes])
 		return false
 	return true
 
@@ -294,6 +327,7 @@ func _check_head_hash(head: PackedByteArray, ext: PackedByteArray) -> bool:
 	if compression == Compression.NONE and raw_length != payload_length:
 		_failed(RSaveError.Code.HEADER_CORRUPT, "an uncompressed payload with two different lengths")
 		return false
+	head_checked = true
 	return true
 
 
@@ -302,8 +336,8 @@ func _finish_payload(stored: PackedByteArray, limits: RSaveLimits) -> void:
 		_failed(RSaveError.Code.PAYLOAD_CORRUPT, "the payload does not match its SHA-256")
 		return
 	payload_checked = true
-	if raw_length > limits.max_payload_bytes:
-		_failed(RSaveError.Code.TOO_LARGE, "the payload decompresses to %d bytes, over the limit of %d" % [raw_length, limits.max_payload_bytes])
+	# Refused before decompression: the stated length is what the decompressor would allocate.
+	if not _payload_within(limits):
 		return
 	if compression == Compression.NONE:
 		raw_payload = stored
@@ -322,3 +356,8 @@ func _failed(code: int, detail: String) -> RSaveContainer:
 	error = code
 	error_detail = detail
 	return self
+
+
+func _over(limit: String, detail: String) -> RSaveContainer:
+	over_limit = limit
+	return _failed(RSaveError.Code.OVER_LIMITS, detail)

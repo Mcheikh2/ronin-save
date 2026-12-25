@@ -26,20 +26,35 @@ var sequence: int = 0
 var save_count: int = 0
 ## The game's own summary for its slot list ({"chapter": "Lantern Valley", "level": 7}).
 var extra: Dictionary = {}
+## How many values the payload holds, counted as a load of this file counts them against
+## [member RSaveLimits.max_values] (for the JSON form, the larger of that and its commas and brackets).
+## Written by the library; -1 in files written before Ronin Save 0.2.0.
+var payload_values: int = -1
+## How deep the payload nests, counted as a load counts it against [member RSaveLimits.max_depth].
+## Written by the library; -1 in files written before Ronin Save 0.2.0.
+var payload_depth: int = -1
 
 const _TYPES: Dictionary[String, int] = {
 	"title": TYPE_STRING, "kind": TYPE_STRING, "playtime_sec": TYPE_FLOAT, "created_unix": TYPE_FLOAT,
 	"saved_unix": TYPE_FLOAT, "game_version": TYPE_STRING, "schema_version": TYPE_INT, "run_id": TYPE_STRING,
-	"sequence": TYPE_INT, "save_count": TYPE_INT, "extra": TYPE_DICTIONARY,
+	"sequence": TYPE_INT, "save_count": TYPE_INT, "extra": TYPE_DICTIONARY, "payload_values": TYPE_INT,
+	"payload_depth": TYPE_INT,
 }
 
 
+## The metadata as stored. payload_values and payload_depth are left out while they are -1 (not
+## recorded), so metadata without them keeps the layout of earlier versions.
 func to_dict() -> Dictionary:
-	return {
+	var d := {
 		"title": title, "kind": kind, "playtime_sec": playtime_sec, "created_unix": created_unix,
 		"saved_unix": saved_unix, "game_version": game_version, "schema_version": schema_version,
 		"run_id": run_id, "sequence": sequence, "save_count": save_count, "extra": extra,
 	}
+	if payload_values >= 0:
+		d["payload_values"] = payload_values
+	if payload_depth >= 0:
+		d["payload_depth"] = payload_depth
+	return d
 
 
 ## Build from a decoded metadata section. Returns null when a known field has the wrong type or an
@@ -60,11 +75,15 @@ static func from_dict(d: Dictionary) -> RSaveMeta:
 	m.sequence = d.get("sequence", 0)
 	m.save_count = d.get("save_count", 0)
 	m.extra = d.get("extra", {})
+	m.payload_values = d.get("payload_values", -1)
+	m.payload_depth = d.get("payload_depth", -1)
 	if m.kind != KIND_MANUAL and m.kind != KIND_AUTOSAVE:
 		return null
 	if m.title.length() > MAX_TITLE or not is_finite(m.playtime_sec) or m.playtime_sec < 0.0:
 		return null
 	if not is_finite(m.created_unix) or not is_finite(m.saved_unix) or m.sequence < 0 or m.save_count < 0:
+		return null
+	if m.payload_values < -1 or m.payload_depth < -1:
 		return null
 	return m
 

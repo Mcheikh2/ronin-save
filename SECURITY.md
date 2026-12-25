@@ -4,7 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 0.1.x | yes |
+| 0.2.x | yes |
+| 0.1.x | no: update to 0.2.x, which reads the same files |
 
 ## Reporting a vulnerability
 
@@ -42,7 +43,8 @@ save folder. Ronin Save is built so that whatever bytes are in the save folder, 
   part concerned is read, decompressed or allocated (see below).
 * **not lose the player's other saves.** A damaged file is moved to a quarantine folder rather than
   deleted. The folder keeps the `keep_quarantined` (8) most recently quarantined files, so a long run
-  of failures deletes the oldest of them. A newer save is never overwritten unless the game asks.
+  of failures deletes the oldest of them. Only a file proven damaged goes there: a save of a newer
+  version or over the limits stays in its slot. A newer save is never overwritten unless the game asks.
 
 ### What it does not protect against
 
@@ -91,11 +93,16 @@ RoninSave.store.limits.max_values = 200_000
 ```
 
 A save also refuses data over the same limits, so lowering them can never make the game write a file it
-cannot load. Lowering them in an update does affect saves already on disk: a file over the new limits
-fails with `TOO_LARGE` (or `TOO_DEEP`), and both count as damage. A load then falls back to the backup
-or an autosave of the same run, if one is within the limits, and moves the file to the quarantine,
-where it is kept only until `keep_quarantined` newer damaged files push it out. Set the limits before
-release; in an update, raise them rather than lower them.
+cannot load. Lowering them in an update affects saves already on disk. Before 0.2.0, a file over the
+new limits failed with `TOO_LARGE` (or `TOO_DEEP`), which counted as damage: a load fell back to an
+older backup or autosave and moved the newer file to the quarantine, where pruning deleted it later.
+Since 0.2.0 such a file gives `OVER_LIMITS`: the load stops there, nothing is moved, the slot list
+shows `Status.OVER_LIMITS`, and the game can load it once with the earlier limits
+(`load_slot(id, earlier_limits)`). The size check comes after the hash checks, so a damaged file is
+still found to be damaged, except inside the payload of a file over `max_file_bytes`, which is never
+read: that file is kept, and a load with larger limits finds the damage. A file over the limits is
+never loaded with the store's own limits, whatever its header claims. Set the limits before release;
+in an update, raise them rather than lower them.
 
 ## Engine messages on crafted input
 
@@ -118,6 +125,9 @@ NUL (`\u0000`), which Godot's JSON parser would report and replace, is refused b
 ## Paths
 
 Slot ids are checked before they become file names (`RSaveSlotNames`). An id has no path separators,
-no leading or trailing dot, no characters that Windows refuses and no device name, so it cannot point
-outside the store's folder. A store writes only inside its own `root` folder. The one exception for
-reading is `read_file` and `dry_run_file`, which read the path that the game passes.
+no leading or trailing dot, no characters that Windows refuses and no device name (Microsoft's full
+list since 0.2.0, superscript forms and spaces before the dot included), so it cannot point outside the
+store's folder. A store writes only inside its own `root` folder. The exceptions for reading are
+`read_file`, `dry_run_file` and `import_legacy`, which read the path that the game passes;
+`import_legacy` only reads it, bounded by `max_file_bytes`, and hands the bytes to the game's own
+decoder.

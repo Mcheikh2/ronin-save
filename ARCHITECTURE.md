@@ -178,15 +178,23 @@ flowchart TD
     A[load_slot] --> B{"slot file passes every check, migration and schema?"}
     B -- yes --> OK[return the data]
     B -- "newer schema or container" --> NEWER["refuse with NEWER_SCHEMA; the file is left alone"]
+    B -- "intact but over the limits" --> OVER["stop with OVER_LIMITS; nothing is moved"]
     B -- "missing or damaged, and a .tmp exists" --> T{".tmp passes?"}
     T -- yes --> TMP["move the damaged file aside, finish the rename, load it"]
+    T -- "over the limits" --> OVER
     T -- no --> K
     B -- "any other failure" --> K{".bak passes?"}
     K -- yes --> BAK["move a damaged slot file to quarantine, copy the backup back, load it"]
+    K -- "over the limits" --> OVER
     K -- no --> R{"a valid autosave of the same run id?"}
     R -- "yes, newest first" --> AUTO["move a damaged slot file aside, load the autosave"]
+    R -- "the newest is over the limits" --> OVER
     R -- no --> FAIL["fail with the error; list other runs' autosaves as alternatives"]
 ```
+
+Each file is opened with up to `read_retries` (3) more tries, `read_retry_delay_msec` (100 ms) apart,
+before the chain moves on, so a file held for a moment by another program (a virus scanner) is not
+replaced by its older backup (0.2.0).
 
 Every load returns an `RSaveResult` with:
 
@@ -198,10 +206,37 @@ Every load returns an `RSaveResult` with:
   offer.
 
 Only damage moves a file aside: the codes in `RSaveError.DAMAGE`, which include a schema mismatch inside
-a file whose hashes hold, and `TOO_LARGE` and `TOO_DEEP` (so lowering the limits in an update can move a
-big save aside: SECURITY.md). A newer file, a missing file or a failed migration never moves. The
-quarantine keeps the `keep_quarantined` files (8 by default) moved there most recently, by the time
-written in each name, and deletes older ones. A load never writes migrated data back. It only
+a file whose hashes hold. A newer file, a missing file, a failed migration and a file over the limits
+never move. The quarantine keeps the `keep_quarantined` files (8 by default) moved there most recently,
+by the time written in each name, and deletes older ones; a backup is replaced only by a newer save of
+its slot.
+
+### Files over the limits (0.2.0)
+
+`RSaveLimits` protect the game from crafted files, and a game update may lower them. A save that an
+earlier version wrote within its own limits can then be over the new ones. Such a file is not damage,
+and it may hold the player's newest progress, so:
+
+* The container reads the header and checks the metadata and thumbnail lengths against their limits
+  before it reads those sections. It then checks the header hash, so a file whose header, metadata or
+  thumbnail is damaged is still damage. Only then does it apply `max_file_bytes` (the payload of a file
+  over it is never read) and `max_payload_bytes`; in the modes that hash the payload, a payload that
+  fails its hash is still `PAYLOAD_CORRUPT`. The codec's `TOO_LARGE` and `TOO_DEEP` on intact data
+  become `OVER_LIMITS` with the name of the limit (`max_values`, `max_depth`).
+* `load_slot` and `load_autosave` stop at the first candidate that is over the limits, with
+  `OVER_LIMITS`, `over_limit` and, when the header was checked, the file's metadata. They do not fall
+  back past it to an older save and move nothing. `load_slot(id, with_limits)` loads it with other
+  limits for one call.
+* The slot list shows `Status.OVER_LIMITS`. Each file written since 0.2.0 records its payload's value
+  count and depth in its metadata (`payload_values`, `payload_depth`), so the list can tell a save over
+  `max_values` or `max_depth` without decoding the payload. Older files record no counts: the list shows
+  them as they were, and a load finds out.
+* The metadata is decoded with bounds of its own (its section has `max_meta_bytes`), so a lowered
+  `max_values` or `max_depth` never makes intact metadata unreadable.
+* The autosave ring treats an entry over the limits as a good entry: it is replaced in its turn, by
+  sequence, not first as a damaged one. An entry whose sequence cannot be read (its metadata is over
+  `max_meta_bytes`) is passed over while another entry can be used.
+* A file over the limits is never quarantined, so pruning never deletes it. A load never writes migrated data back. It only
 finishes an interrupted rename or copies a good backup back under the slot's name. The game writes the
 migrated data in the current version the next time it saves.
 
@@ -232,5 +267,19 @@ the same time would race on the file system.
 The same goes for two processes. A load can meet a slot in the middle of another process's rename and
 fail with `IO_ERROR` (could not open). The kill test saw exactly this when it loaded before a killed
 writer had really ended: on Windows, `OS.is_process_running()` turns false as soon as `OS.kill()`
-returns, and the process can still finish a rename after that. An `IO_ERROR` never moves a file aside.
+returns, and the process can still finish a rename after that. An `IO_ERROR` never moves a file aside,
+and since 0.2.0 a load tries such a file again (`read_retries`) before it falls back to an older one.
 Use one store per save folder, in one process.
+
+## Importing a game's own save files (0.2.0)
+
+`import_legacy(slot_id, old_path, decode, info)` reads the old file with the same retries as a load,
+returns `ALREADY_IMPORTED` when the ledger `root/legacy_imports.json` holds the path with the same
+SHA-256, and `SLOT_IN_USE` when the slot has a file, backup or `.tmp` (for the ring: any entry). Then it
+runs the game's decoder, the migrations (when `info.schema_version` is older), `save_slot` or
+`autosave`, and `read_file` on the new file; when that read fails or `RSaveDiff.equal` finds a
+difference, the files just written are deleted. Only after the read-back does it add the line to the
+ledger, which is written with `RSaveAtomicWriter` and a `.bak` like a save. The old file is opened for
+reading only. A crash at any point leaves either no slot (the next start imports again) or a slot
+without a ledger line (the next start reports `SLOT_IN_USE`, and the slot holds the data); the old
+file is never at risk.

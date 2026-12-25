@@ -35,6 +35,11 @@ var attempts: Array[Dictionary] = []
 var quarantined: PackedStringArray = PackedStringArray()
 ## Valid autosaves the game may offer when nothing could be recovered automatically.
 var alternatives: PackedStringArray = PackedStringArray()
+## With [constant RSaveError.Code.OVER_LIMITS]: the [RSaveLimits] property the file is over
+## ("max_file_bytes", "max_payload_bytes", "max_meta_bytes", "max_thumbnail_bytes", "max_depth" or
+## "max_values"); "" otherwise. [member path] is the file, and [member meta] its metadata when its
+## header could be checked.
+var over_limit: String = ""
 ## Text output of [method RSaveStore.export_json].
 var text: String = ""
 var bytes_written: int = 0

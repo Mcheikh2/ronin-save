@@ -105,9 +105,12 @@ func test_forged_header_with_recomputed_hash_is_still_checked() -> void:
 	code(RSaveContainer.from_bytes(odd_compression, _limits(), RSaveContainer.Read.FULL).error, RSaveError.Code.UNSUPPORTED_CONTAINER, "unknown compression")
 	var odd_flags := _reseal(bytes, func(h: PackedByteArray) -> void: h.encode_u16(14, 1), meta)
 	code(RSaveContainer.from_bytes(odd_flags, _limits(), RSaveContainer.Read.FULL).error, RSaveError.Code.UNSUPPORTED_CONTAINER, "unknown flags")
-	# A raw length that lies (a decompression bomb claim, or a short one) is caught.
+	# A raw length that lies (a decompression bomb claim, or a short one) is caught. The claim has valid
+	# hashes, so nothing shows damage: it is over the limits, refused before decompression.
 	var bomb := _reseal(bytes, func(h: PackedByteArray) -> void: h.encode_u32(32, 2000 * 1024 * 1024), meta)
-	code(RSaveContainer.from_bytes(bomb, _limits(), RSaveContainer.Read.FULL).error, RSaveError.Code.TOO_LARGE, "a claimed 2000 MiB payload")
+	var claimed := RSaveContainer.from_bytes(bomb, _limits(), RSaveContainer.Read.FULL)
+	code(claimed.error, RSaveError.Code.OVER_LIMITS, "a claimed 2000 MiB payload")
+	ok(claimed.over_limit == "max_payload_bytes" and claimed.raw_payload.is_empty(), "named, and not decompressed (%s)" % claimed.over_limit)
 	var short := _reseal(bytes, func(h: PackedByteArray) -> void: h.encode_u32(32, h.decode_u32(32) - 1), meta)
 	code(RSaveContainer.from_bytes(short, _limits(), RSaveContainer.Read.FULL).error, RSaveError.Code.DECOMPRESS_FAILED, "a raw length one byte short")
 
@@ -150,20 +153,45 @@ func test_compression_modes_round_trip_and_fall_back_when_useless() -> void:
 
 
 func test_size_limits_refuse_before_reading() -> void:
+	# A section over its limit is not read. A file over the limits is OVER_LIMITS, not a damage code:
+	# what was not read cannot be called damaged. What was read is still checked first.
 	var made := sample_file(12, RSaveContainer.Encoding.BINARY, RSaveContainer.Compression.ZSTD, true)
 	var bytes: PackedByteArray = made[0]
 	var tight := RSaveLimits.new()
 	tight.max_file_bytes = 100
-	code(RSaveContainer.from_bytes(bytes, tight, RSaveContainer.Read.FULL).error, RSaveError.Code.TOO_LARGE, "file over max_file_bytes")
+	var c := RSaveContainer.from_bytes(bytes, tight, RSaveContainer.Read.FULL)
+	code(c.error, RSaveError.Code.OVER_LIMITS, "file over max_file_bytes")
+	ok(c.over_limit == "max_file_bytes" and c.head_checked and not c.payload_checked and c.raw_payload.is_empty(),
+		"named; the header was checked, the payload not read (%s)" % c.over_limit)
 	var path := dir.path_join("big.rsav")
 	write(path, bytes)
-	code(RSaveContainer.from_file(path, tight, RSaveContainer.Read.HEAD).error, RSaveError.Code.TOO_LARGE, "file on disk over max_file_bytes")
+	for mode in [RSaveContainer.Read.HEAD, RSaveContainer.Read.CHECK, RSaveContainer.Read.FULL]:
+		c = RSaveContainer.from_file(path, tight, mode)
+		code(c.error, RSaveError.Code.OVER_LIMITS, "file on disk over max_file_bytes (read mode %d)" % mode)
+		ok(c.over_limit == "max_file_bytes" and c.head_checked and not c.meta_bytes.is_empty() and not c.payload_checked,
+			"mode %d: its metadata is checked and kept, its payload not read" % mode)
+	# Damage the read can see is still damage: a flipped header byte, a payload that fails its hash.
+	write(path, flip(bytes, 50 * 8))
+	code(RSaveContainer.from_file(path, tight, RSaveContainer.Read.FULL).error, RSaveError.Code.HEADER_CORRUPT, "a damaged header over max_file_bytes")
 	tight = RSaveLimits.new()
 	tight.max_thumbnail_bytes = 10
-	code(RSaveContainer.from_bytes(bytes, tight, RSaveContainer.Read.HEAD).error, RSaveError.Code.TOO_LARGE, "thumbnail over its limit")
+	c = RSaveContainer.from_bytes(bytes, tight, RSaveContainer.Read.HEAD)
+	code(c.error, RSaveError.Code.OVER_LIMITS, "thumbnail over its limit")
+	ok(c.over_limit == "max_thumbnail_bytes" and not c.head_checked and c.thumbnail.is_empty(), "named, and not read (%s)" % c.over_limit)
+	tight = RSaveLimits.new()
+	tight.max_meta_bytes = 10
+	c = RSaveContainer.from_bytes(bytes, tight, RSaveContainer.Read.HEAD)
+	code(c.error, RSaveError.Code.OVER_LIMITS, "metadata over its limit")
+	ok(c.over_limit == "max_meta_bytes" and not c.head_checked and c.meta_bytes.is_empty(), "named, and not read (%s)" % c.over_limit)
 	tight = RSaveLimits.new()
 	tight.max_payload_bytes = 10
-	code(RSaveContainer.from_bytes(bytes, tight, RSaveContainer.Read.FULL).error, RSaveError.Code.TOO_LARGE, "payload over its limit")
+	for mode in [RSaveContainer.Read.HEAD, RSaveContainer.Read.CHECK, RSaveContainer.Read.FULL]:
+		c = RSaveContainer.from_bytes(bytes, tight, mode)
+		code(c.error, RSaveError.Code.OVER_LIMITS, "payload over its limit (read mode %d)" % mode)
+		ok(c.over_limit == "max_payload_bytes" and c.raw_payload.is_empty(), "mode %d: named, not decompressed" % mode)
+	var bad_payload := flip(bytes, (bytes.size() - 1) * 8)
+	for mode in [RSaveContainer.Read.CHECK, RSaveContainer.Read.FULL]:
+		code(RSaveContainer.from_bytes(bad_payload, tight, mode).error, RSaveError.Code.PAYLOAD_CORRUPT, "a damaged payload over its limit (read mode %d)" % mode)
 
 
 func test_thumbnail_checks_refuse_malformed_png() -> void:

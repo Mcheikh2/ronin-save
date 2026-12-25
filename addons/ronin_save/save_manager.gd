@@ -108,13 +108,15 @@ func autosave(data: Dictionary, info: Dictionary = {}) -> RSaveResult:
 	return r
 
 
-## Load a slot; on success the run id and playtime of the save become the current ones.
-func load_slot(slot_id: String) -> RSaveResult:
-	return _after_load(store.load_slot(slot_id))
+## Load a slot; on success the run id and playtime of the save become the current ones. A save over
+## the store's limits gives OVER_LIMITS (and [signal failed]); pass [param with_limits] to load it with
+## other limits for this call only (see [method RSaveStore.load_slot]).
+func load_slot(slot_id: String, with_limits: RSaveLimits = null) -> RSaveResult:
+	return _after_load(store.load_slot(slot_id, with_limits))
 
 
-func load_autosave() -> RSaveResult:
-	return _after_load(store.load_autosave())
+func load_autosave(with_limits: RSaveLimits = null) -> RSaveResult:
+	return _after_load(store.load_autosave(with_limits))
 
 
 func list_slots(sort: int = RSaveStore.Sort.SAVED_NEWEST, include_autosaves: bool = true) -> Array[RSaveSlotInfo]:

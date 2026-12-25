@@ -8,6 +8,10 @@ enum Status {
 	DAMAGED, ## The slot's file failed a check and no backup passes.
 	RECOVERABLE, ## The slot's file is damaged or missing, but its backup passes.
 	NEWER, ## Written by a newer game or library; it is left alone.
+	## Over this store's [RSaveLimits] ([member over_limit] names the limit), though not damaged: a load
+	## stops here with [constant RSaveError.Code.OVER_LIMITS]. The file is kept as it is. Shown also when
+	## the slot's file is damaged or missing and its backup (or unfinished write) is over the limits.
+	OVER_LIMITS,
 }
 
 var slot_id: String = ""
@@ -18,6 +22,8 @@ var status: int = Status.OK
 ## The check that failed ([enum RSaveError.Code]), 0 when OK.
 var error: int = RSaveError.Code.OK
 var detail: String = ""
+## With status [constant Status.OVER_LIMITS]: the [RSaveLimits] property the save is over; "" otherwise.
+var over_limit: String = ""
 ## Metadata of the slot's file, or of its backup when the file itself is damaged. Null when neither
 ## can be read.
 var meta: RSaveMeta = null

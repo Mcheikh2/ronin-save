@@ -4,7 +4,8 @@ This file records the design decisions, the alternatives considered and the reas
 made on 2026-12-25 while building 0.1.0, by the agent that built the project, working alone. D26 to D31
 were made the same day by the independent reviewer (verify agent, wave 2) while fixing the defects in
 VERIFICATION.md for 0.1.1; the reviewer also corrected D8, D10, D11, D13 and D23 where they no longer
-matched the code. The newest are at the end.
+matched the code. D32 to D41 were made on 2026-12-26 by the wave-3 hygiene agent for 0.2.0 (VERIFICATION.md,
+"Wave 3 improvements"). The newest are at the end.
 
 ## Prior art
 
@@ -311,7 +312,7 @@ These Godot 4.5.1 behaviours were found while building and are handled or docume
   so the "valid id" was not valid.
 * **Not handled (open):** names that Windows also treats as devices but this check does not know, such
   as `con .txt` (a space before the dot) and `COM¹`. Changing `normalize` would change which existing
-  ids are valid, so it was left for the maintainers.
+  ids are valid, so it was left for the maintainers. *Later: closed in 0.2.0 by D36.*
 
 ### D30. Playtime restarts its clock when the tree is unpaused (review)
 
@@ -325,3 +326,118 @@ These Godot 4.5.1 behaviours were found while building and are handled or docume
   from the review commit as 0.1.1, with the commands of D23. The 0.1.0 zips were removed from that
   folder; `git archive` at commit `37de36c` rebuilds them byte for byte.
 * **Why:** two different zips must not carry the same version.
+
+### D32. A save over the limits is OVER_LIMITS, not damage (wave 3)
+
+* **Decision:** a new code, `RSaveError.Code.OVER_LIMITS`, with the limit's name in `over_limit`, and
+  `RSaveSlotInfo.Status.OVER_LIMITS`. `TOO_LARGE` and `TOO_DEEP` leave `RSaveError.DAMAGE`; they now only
+  refuse data on save. The container checks the header hash (header, metadata, thumbnail) before it
+  applies `max_file_bytes` and `max_payload_bytes`, and the payload hash before `max_payload_bytes`, so
+  damage is still found first; the store turns the codec's `TOO_LARGE` and `TOO_DEEP` on intact data
+  into `OVER_LIMITS`. `load_slot` and `load_autosave` stop at the first candidate that is over the
+  limits and move nothing; `_is_good_file` counts such a file as good, so a save over it turns it into
+  the `.bak` instead of quarantining it; the autosave ring replaces such an entry in its turn.
+  `load_slot(id, with_limits)` and `load_autosave(with_limits)` load with other limits for one call.
+* **Why:** the review's medium issue. When an update lowered a limit, a load fell back to an older
+  backup or autosave, moved the newer save to the quarantine, and pruning deleted it later: the player
+  lost progress without being asked. A file over the limits is intact and may hold the newest progress.
+* **Alternatives rejected:** keep the damage codes but skip the quarantine (the load would still go
+  back to older data without a word, and the next save would push the newer file out of the `.bak`);
+  load such files with no limits (a crafted header that claims a 2000 MiB payload would be
+  decompressed); fall back to the older save and keep the newer one aside (the player continues from
+  older progress).
+* **Cost:** a slot whose file is over the limits no longer recovers from its backup by itself; the game
+  decides (load with the earlier limits, or `read_file(slot_path(id) + ".bak")`). Damage inside the
+  payload of a file over `max_file_bytes` cannot be seen, because that payload is never read; the file
+  is kept, and a load with larger limits finds the damage and recovers as usual (a test shows both).
+
+### D33. Each file records its payload's value count and depth (wave 3)
+
+* **Decision:** `RSaveMeta.payload_values` and `payload_depth`, written by every save: the codec's
+  `value_count()` (for the JSON form, the larger of that and the commas and brackets that the JSON
+  reader's pre-check counts) and the new `RSaveCodec.nesting_depth()`. `to_dict` leaves them out while
+  they are -1, so metadata built elsewhere keeps its 0.1.x layout.
+* **Why:** the slot list never decodes payloads, but it must show a save over a lowered `max_values` or
+  `max_depth`. A test checks that a load accepts exactly the recorded figures and refuses one less.
+* **Not covered:** files written before 0.2.0 have no counts, so the list shows them as before and only
+  a load finds them over these two limits; that load still stops with `OVER_LIMITS` and moves nothing
+  (tested with a fixture written by 0.1.0).
+
+### D34. Metadata is decoded with bounds of its own (wave 3)
+
+* **Decision:** `_meta_of` decodes the metadata section with `max_depth` 250 and `max_values` equal to
+  the section's byte count, not with `limits.max_values` and `limits.max_depth`.
+* **Why:** the section already has its own limit (`max_meta_bytes`, 64 KiB), and every value takes at
+  least one byte. Bounding it with a lowered `max_values` made intact metadata `META_INVALID`, which is
+  damage, so the same update that lowered a limit would have quarantined saves with a rich summary.
+
+### D35. A load tries a file it could not open again (wave 3)
+
+* **Decision:** `read_retries` (3) and `read_retry_delay_msec` (100) on the store. Every candidate of a
+  load (file, `.tmp`, `.bak`, autosaves) and the importer's read go through one helper that retries
+  `IO_ERROR` and notes "(read N times)" in the attempt's detail.
+* **Why:** the review's low issue: a virus scanner or backup tool holding the newest file made the load
+  fall back to the older `.bak` and tell the player the save was restored. The retry costs nothing when
+  the file opens; when it does not, it blocks the calling thread for at most 300 ms per file by default.
+  A test holds a file open with Windows sharing mode "None" from a separate process for 1.5 s.
+
+### D36. Slot ids refuse Microsoft's whole list of device names (wave 3)
+
+* **Decision:** `con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to `lpt9` and `com¹`, `com²`,
+  `com³`, `lpt¹`, `lpt²`, `lpt³`, alone or before a dot, also with spaces before the dot. `from_title`
+  puts `-save` right after the device word (`COM0` gives `COM0-save`, `con .txt` gives `con-save .txt`).
+* **Why:** Microsoft's "Naming Files, Paths, and Namespaces" lists these names, and older Windows
+  versions treat them as devices. On this machine (Windows 11 10.0.26300) Godot itself refused
+  `com0.rsav` and `lpt0.rsav` ("reserved Windows system pipe") and opened the superscript and space
+  forms as ordinary files; the list is followed anyway, because players run older Windows versions.
+* **Cost:** ids that were valid in 0.1.x and are refused now: exactly these names.
+
+### D37. The legacy importer: the game's decoder, a read-back check and a ledger (wave 3)
+
+* **Decision:** `import_legacy(slot_id, old_path, decode, info)`. The game supplies the decoder (its old
+  loader), so the library knows no game's old format. The call refuses a slot that holds anything
+  (`SLOT_IN_USE`), saves, reads the slot back and compares it with `RSaveDiff.equal`, deletes what it
+  wrote when that fails, and only then records `{slot, sha256, bytes, imported_unix, game_version}`
+  under the old path in `root/legacy_imports.json` (written atomically, with a `.bak`). The same path
+  with the same SHA-256 gives `ALREADY_IMPORTED`. The old file is only read. `AUTOSAVE_RING` imports
+  into the first entry of an empty autosave ring. Without `info.run_id`, an import gets a random run id.
+* **Why:** ten games will move their players' saves right after this release, each through its own
+  agent. The importer must be safe to call on every start, never overwrite progress made in the new
+  version, never lose the old file, and prove that the slot holds what the decoder returned.
+* **Alternatives rejected:** renaming or deleting the old file after the import (a player who goes back
+  to the old version would lose the save, and the library would write outside its folder); a marker
+  file beside the old save (the same); no ledger, relying on `SLOT_IN_USE` (a second start could not
+  tell "already imported" from "the player already saved here"); one shared run id for all imports
+  (autosave recovery could then cross between unrelated old saves).
+
+### D38. The addon folder carries its licence and notices (wave 3)
+
+* **Decision:** `addons/ronin_save/LICENSE` (a byte copy of the root `LICENSE`), its own
+  `THIRD_PARTY_NOTICES.md` and a short `README.md` with the version. The addon zip is built from that
+  folder alone. `tests/test_package.gd` checks the copy, and that every place that states the version
+  agrees.
+* **Why:** games copy only `addons/ronin_save/`. The 0.1.x zip added the files at build time, so a copy
+  taken from the repository had no licence.
+
+### D39. The demo's shelf stamps sit on the picture (wave 3)
+
+* **Decision:** the DAMAGED (size 14) and RESTORED (size 13) stamps of a shelf box are centred on its
+  108 x 72 picture; a test checks that they fit inside it and stay off the label.
+* **Why:** the review's low issue: centred on the label, they hid the day, playtime and size lines.
+
+### D40. Release 0.2.0 (wave 3)
+
+* **Decision:** the version is 0.2.0, a minor release: new API, and a changed meaning of `TOO_LARGE`
+  and `TOO_DEEP` for loads (Semantic Versioning allows that in 0.x). The file format did not change:
+  0.1.x reads files written by 0.2.0 (it ignores the two new metadata keys), and 0.2.0 reads 0.1.x
+  files. `RSaveStore.LIBRARY_VERSION` states the version in code. The 0.1.1 zips were removed from
+  `builds/ronin-save/`, since every rebuilt package gets a new version (studio decision D-026);
+  `git archive` at `d024805` rebuilds them.
+
+### D41. A slot-list entry decodes each file's metadata once (wave 3)
+
+* **Decision:** `slot_info` decodes the metadata of the file and of its backup at most once each and
+  passes it to the limit check; `copy_slot` and the autosave ring do the same.
+* **Why:** the first version of D32 and D33 decoded the same metadata up to four times per entry, and
+  `list_slots` over the benchmark's 23 entries became about 20% slower (headers only: 17.72 and 16.62 ms
+  before, 20.83 and 20.54 ms after). The figures after this change are in VERIFICATION.md.

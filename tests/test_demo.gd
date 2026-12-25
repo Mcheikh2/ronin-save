@@ -139,6 +139,25 @@ func test_keys_and_clicks_drive_the_room() -> void:
 	await tree.process_frame
 
 
+func test_the_stamps_on_a_shelf_box_leave_its_label_readable() -> void:
+	# A shelf box's DAMAGED or RESTORED stamp sits on the box's picture and never over the label text
+	# beside it (slot id, title, day, playtime, schema and size), which is what the player reads.
+	var S := preload("res://demo/style.gd")
+	var box := Rect2(Vector2(24, 286), Room.BOX)
+	var photo: Rect2 = Room.box_photo(box)
+	var label: Rect2 = Room.box_label(box)
+	ok(not photo.intersects(label), "the picture and the label do not overlap")
+	for word in ["DAMAGED", "RESTORED"]:
+		var size: int = Room.BOX_STAMPS[word][0]
+		var stamp: Rect2 = S.stamp_bounds(photo.get_center(), word, size, Room.BOX_STAMPS[word][1])
+		ok(photo.encloses(stamp), "%s fits on the picture: %s inside %s" % [word, stamp, photo])
+		ok(not stamp.intersects(label), "%s leaves the label readable: %s, label %s" % [word, stamp, label])
+	# The same check on where the stamps were before 0.2.0 (centre 196, 92 into the box, size 22)
+	# finds the overlap that hid "day 12 0:50:40" and "v3 4.5 KiB" in the earlier screenshots.
+	var before: Rect2 = S.stamp_bounds(box.position + Vector2(196, 92), "DAMAGED", 22, -8.0)
+	ok(before.intersects(label), "the earlier placement covered the label (%s)" % before)
+
+
 ## Press and release a key, as the keyboard sends it, then let a frame pass.
 func _key(tree: SceneTree, keycode: int, shift: bool = false) -> void:
 	for pressed in [true, false]:

@@ -12,7 +12,7 @@ every picture in this README is listed with the command that made it in
 [docs/screenshots/README.md](docs/screenshots/README.md).*
 
 Ronin Save is a set of small classes in `addons/ronin_save/`. It has no native code, no editor plugin and
-no dependencies besides Godot. Version 0.1.1 has been tested on Windows 11 with Godot 4.5.1 only.
+no dependencies besides Godot. Version 0.2.0 has been tested on Windows 11 with Godot 4.5.1 only.
 
 | You need | Ronin Save gives you | Class |
 |---|---|---|
@@ -21,7 +21,8 @@ no dependencies besides Godot. Version 0.1.1 has been tested on Windows 11 with 
 | Saves that survive a crash | A write path that never replaces the only good copy: a temporary file, written, flushed, read back and compared, then renamed. The previous good file becomes the `.bak`. | `RSaveAtomicWriter` |
 | To know when a file is damaged | A 104-byte header with two SHA-256 hashes and exact lengths, so a cut, an appended byte or any flipped bit is caught before decoding. | `RSaveContainer` |
 | A game that still starts when a save is damaged | Recovery in a fixed order: an unfinished write, then the slot's backup, then the newest valid autosave of the same playthrough. Damaged files are moved aside, and every load returns a result with a message for the player. | `RSaveStore.load_slot`, `RSaveResult` |
-| Old saves that load in a new version | Migrations from version N to N+1, a dry run that lists every change without writing, and refusal of files from a newer game. | `RSaveMigrations`, `RSaveMigrationReport` |
+| Old saves that load in a new version | Migrations from version N to N+1, a dry run that lists every change without writing, and refusal of files from a newer game. A save over limits that an update lowered is kept and reported (`OVER_LIMITS`), never treated as damaged. | `RSaveMigrations`, `RSaveMigrationReport` |
+| To move players' existing saves over | A one-time importer: your old loader decodes each old file, the result is saved into a slot, read back and compared, and recorded in a ledger; the old file is never touched. | `RSaveStore.import_legacy` |
 | Wrong data caught early | A declared shape of the save data, checked on every load and save, with the path of each problem. | `RSaveSchema` |
 | One place to call from the game | An autoload with signals (`saved`, `loaded`, `recovered`, `failed`, ...), playtime counting and viewport thumbnails. | `RSaveManager` |
 
@@ -85,9 +86,11 @@ catches damage, not a determined player), and C# projects (C# was not tried).
 3. Open the project in the editor once, or run `godot --headless --path . --import`, so that Godot
    registers the `RSave*` class names. There is no plugin to enable: the addon has no `plugin.cfg`.
 
-The release zip `ronin-save-addon-0.1.1.zip` (built into the studio's `builds/ronin-save/` folder) holds
-only `addons/ronin_save/`, with the licence and notices inside that folder. Unzip it in your project's
-folder for step 1.
+The release zip `ronin-save-addon-0.2.0.zip` (built into the studio's `builds/ronin-save/` folder) holds
+only `addons/ronin_save/`. The folder carries its own `LICENSE`, `THIRD_PARTY_NOTICES.md` and
+`README.md`, so a game that copies only that folder keeps them. Unzip it in your project's folder for
+step 1. A game that saved with its own code before follows the step-by-step guide in
+[docs/ADOPTION.md](docs/ADOPTION.md#moving-a-games-own-save-files-into-ronin-save).
 
 ## Use
 
@@ -112,13 +115,18 @@ if r.ok:
 else:
 	show_message(r.message)       # for the player; r.error and r.detail are for you
 
+# Once, on the first start after moving to Ronin Save: bring a save file the game wrote with its own
+# code over (examples/05_legacy_import.gd). Later starts get ALREADY_IMPORTED.
+RoninSave.store.import_legacy("slot-1", "user://savegame.json", decode_old_save)
+
 # A slot list for a load menu, newest first, without decoding any payload.
 for info in RoninSave.list_slots(RSaveStore.Sort.SAVED_NEWEST):
 	print(info.title(), "  ", info.status_name(), "  ", info.meta.playtime_text() if info.meta else "")
 ```
 
-The four examples cover saving and loading with metadata, migrations and dry runs, recovery from a
-damaged file, and the autoload's signals. Each runs headless, after one import:
+The five examples cover saving and loading with metadata, migrations and dry runs, recovery from a
+damaged file, the autoload's signals, and importing a save file the game wrote before it used Ronin
+Save. Each runs headless, after one import:
 
 ```sh
 godot --headless --path . --import
@@ -137,8 +145,9 @@ Every setting lives on the store (`RoninSave.store`). The defaults are meant to 
 | `schema_version`, `migrations`, `schema` | 1, empty, none | The version this game writes, the steps from older versions, the shape of the data. |
 | `validate_on_save` | true | Refuse to write data that breaks the schema, so a bad save never replaces a good one. |
 | `recover_from_other_runs` | false | Allow recovery from another playthrough's autosave. |
-| `keep_quarantined` | 8 | Damaged files kept in `quarantine/`. |
-| `limits` | 64 MiB file, 32 MiB payload, 1,000,000 values, 64 levels | What a load may read and allocate; a save refuses data over the same limits. |
+| `keep_quarantined` | 8 | Damaged files kept in `quarantine/`. Only files proven damaged go there. |
+| `limits` | 64 MiB file, 32 MiB payload, 1,000,000 values, 64 levels | What a load may read and allocate; a save refuses data over the same limits. A file over them gives `OVER_LIMITS` and stays where it is; `load_slot(id, other_limits)` loads it. |
+| `read_retries`, `read_retry_delay_msec` | 3, 100 ms | A file that cannot be opened (held by a virus scanner, say) is tried again before a load falls back to an older one. |
 
 [docs/API.md](docs/API.md) describes every class, method and signal.
 
@@ -233,8 +242,10 @@ bulk; plain Arrays and Dictionaries cost roughly 0.5 to 3 microseconds per eleme
   crafted file; the load or decode still fails cleanly. See [SECURITY.md](SECURITY.md).
 * **Limits:** a crafted file within the default limits can make one load use about 256 MB of memory
   (Godot's own count; Windows saw about 240 MB more private bytes) and a few seconds. Lower
-  `store.limits` for small devices or saves from strangers, before release: saves already over a
-  lowered limit count as damaged (SECURITY.md).
+  `store.limits` for small devices or saves from strangers, best before release: since 0.2.0 a save
+  already over a lowered limit is kept and reported as `OVER_LIMITS`, but it loads only with the
+  earlier limits (SECURITY.md). Files written before 0.2.0 record no value count, so the slot list
+  shows them as OK until a load finds them over `max_values` or `max_depth`.
 * **The quarantine keeps 8 files.** Damaged files are moved aside, not deleted at once, but the oldest
   go when more than `keep_quarantined` have been moved there.
 * **CI has never run.** `.github/workflows/ci.yml` is written for Linux but was not run.
@@ -259,5 +270,5 @@ sending a change, and add a test for any bug you fix. Everyone taking part follo
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The demo's font, IBM Plex Mono, is under the SIL Open Font License 1.1; see
+MIT, see [LICENSE](LICENSE); `addons/ronin_save/` carries a copy, with its own notices. The demo's font, IBM Plex Mono, is under the SIL Open Font License 1.1; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

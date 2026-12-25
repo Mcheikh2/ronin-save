@@ -30,6 +30,90 @@ func test_slot_ids_are_checked_and_case_insensitive() -> void:
 	code(store.load_slot("con").error, RSaveError.Code.INVALID_SLOT, "device names")
 
 
+func test_every_reserved_windows_name_is_refused() -> void:
+	# Microsoft's list of reserved file names also has COM0, LPT0 and the superscript digits (COM¹, LPT³),
+	# and Windows 10 takes a device name followed by spaces before the extension ("con .txt") as the
+	# device. Godot 4.5 itself refuses to open com0 and lpt0 on Windows (probe, VERIFICATION.md).
+	for bad in ["com0", "LPT0", "com0.save", "com¹", "COM²", "com³", "lpt¹", "LPT²", "lpt³.x", "con .txt",
+			"nul  .save", "Aux .x", "com1 .x", "lpt0 .x", "prn ."]:
+		ok(RSaveSlotNames.normalize(bad) == "", "refused: \"%s\"" % bad)
+	for fine in ["com10", "com", "lpt", "console", "con-save", "com1x", "nulled", "lpt⁴", "con_", "auxiliary.save"]:
+		ok(RSaveSlotNames.normalize(fine) == fine.to_lower(), "still allowed: \"%s\"" % fine)
+	for title: String in ["COM0", "lpt0.chapter", "com¹", "LPT³.x", "con .txt", "nul  .save"]:
+		var made := RSaveSlotNames.from_title(title)
+		ok(RSaveSlotNames.is_valid(made), "from_title makes a valid id: \"%s\" -> \"%s\"" % [title, made])
+	ok(RSaveSlotNames.from_title("COM0") == "COM0-save" and RSaveSlotNames.from_title("con .txt") == "con-save .txt",
+		"from_title marks the device word itself (%s, %s)" % [RSaveSlotNames.from_title("COM0"), RSaveSlotNames.from_title("con .txt")])
+	var store := make_store()
+	code(store.save_slot("com0", {"n": 1}).error, RSaveError.Code.INVALID_SLOT, "a save to com0 is refused by its name, before the disk is touched")
+	code(store.save_slot("lpt0", {"n": 1}).error, RSaveError.Code.INVALID_SLOT, "a save to lpt0 too")
+
+
+func test_a_save_file_locked_for_a_moment_is_read_again_not_replaced_by_its_backup() -> void:
+	# A virus scanner or a cloud sync client can hold a save file open for a moment. The load must wait
+	# and read it again (read_retries), not fall back to the older backup as if the file were damaged.
+	if OS.get_name() != "Windows":
+		note("skipped: the lock is taken with a Windows sharing mode (FileShare.None) through PowerShell")
+		return
+	var store := make_store()
+	var older := Expedition.sample_v3(3)
+	var newer := Expedition.sample_v3(6)
+	store.save_slot("slot", older)
+	store.save_slot("slot", newer)
+	var path := store.slot_path("slot")
+	var held := _hold_locked(path, 1500)
+	if held < 0:
+		return
+	store.set("read_retries", 40)
+	store.set("read_retry_delay_msec", 100)
+	var r := store.load_slot("slot")
+	ok(r.ok and r.recovered_from == "" and exact(r.data, newer), "the newest save was read once the lock was gone (%s, recovered from \"%s\")" % [r.error_name(), r.recovered_from])
+	ok(r.quarantined.is_empty(), "nothing was quarantined")
+	note("a save file held locked by another process: load_slot waited %.0f ms and read it (%s)" % [r.elapsed_usec / 1000.0, r.attempts[0]["detail"]])
+	_wait_for(held)
+	# With retries switched off, the same lock gives the old behaviour: the backup is loaded and says so.
+	held = _hold_locked(path, 1500)
+	if held < 0:
+		return
+	store.set("read_retries", 0)
+	var direct := store.load_slot("slot")
+	ok(direct.ok and direct.recovered_from == "backup" and exact(direct.data, older), "read_retries = 0 falls back at once (%s)" % direct.recovered_from)
+	ok(int(direct.attempts[0]["error"]) == RSaveError.Code.IO_ERROR, "the slot's file failed with IO_ERROR (%s)" % str(direct.attempts[0]))
+	_wait_for(held)
+	var after := store.load_slot("slot")
+	ok(after.ok and after.recovered_from == "" and exact(after.data, newer), "once the lock is gone the slot's own file loads, untouched")
+
+
+## Start a PowerShell process that holds path open with no sharing for msec milliseconds, and wait until
+## a read is refused. Returns the process id, or -1 (and fails the test) when the lock was never seen.
+func _hold_locked(path: String, msec: int) -> int:
+	var os_path := ProjectSettings.globalize_path(path).replace("'", "''")
+	var script := "$f = [System.IO.File]::Open('%s', 'Open', 'Read', 'None'); Start-Sleep -Milliseconds %d; $f.Close()" % [os_path, msec]
+	var pid := OS.create_process("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script])
+	if pid <= 0:
+		ok(false, "could not start powershell.exe")
+		return -1
+	var deadline := Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < deadline:
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			return pid
+		f.close()
+		OS.delay_msec(10)
+	ok(false, "the file was never locked (PowerShell took more than 15 s)")
+	_wait_for(pid)
+	return -1
+
+
+## Wait for a process started by this test to end (it ends by itself); stop it after 15 s.
+static func _wait_for(pid: int) -> void:
+	var deadline := Time.get_ticks_msec() + 15000
+	while OS.is_process_running(pid) and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(20)
+	if OS.is_process_running(pid):
+		OS.kill(pid)
+
+
 func test_metadata_is_recorded_and_kept() -> void:
 	var store := make_store()
 	var img := Expedition.render_image(Expedition.sample_v3(30))

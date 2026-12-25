@@ -1,10 +1,16 @@
 class_name RSaveLimits
 extends RefCounted
-## Size and depth limits. They bound the memory and time a damaged or hostile file can cost: a file
-## larger than [member max_file_bytes] is refused before a byte is read, a payload that claims to
-## decompress past [member max_payload_bytes] is refused before decompression, and the decoder stops at
+## Size and depth limits. They bound the memory and time a damaged or hostile file can cost: the
+## payload of a file larger than [member max_file_bytes] is never read (only its header, metadata and
+## thumbnail, each within its own limit), a payload that claims to decompress past
+## [member max_payload_bytes] is refused before decompression, and the decoder stops at
 ## [member max_depth] and [member max_values]. Saving applies the same limits, so a game can never
 ## write a save that a load with the same limits would refuse.
+##
+## Lowering a limit in a game update: saves already on disk that exceed the new limit are not treated
+## as damaged. A load gives [constant RSaveError.Code.OVER_LIMITS] and moves nothing, the slot lists as
+## [constant RSaveSlotInfo.Status.OVER_LIMITS], and [method RSaveStore.load_slot] can load such a save
+## with the earlier limits passed for that call. Keep the earlier limits in the game for that purpose.
 ##
 ## The defaults leave room for large saves: of the game-shaped payloads measured for this library, the
 ## largest is 3.9 MiB in the binary form and the one with the most values counts 59,507

@@ -157,6 +157,7 @@ var _n := 0
 var _width := 4
 var _values := 0
 var _depth_limit := 64
+var _deepest := 0
 
 
 ## How many values the last encode wrote or the last decode read, counted as [member max_values]
@@ -164,6 +165,13 @@ var _depth_limit := 64
 ## count reached when the operation stopped. Use it to see how close a save is to the limit.
 func value_count() -> int:
 	return _values
+
+
+## How deep the last encode or decode nested, counted as [member max_depth] counts it: 0 for a lone
+## scalar, 1 for the values of a top-level Dictionary or Array, and so on. A decode with
+## [member max_depth] at least this number accepts what an encode with this result wrote.
+func nesting_depth() -> int:
+	return _deepest
 
 
 # ---------------------------------------------------------------------------------------------- binary
@@ -214,6 +222,8 @@ func _from_binary() -> Variant:
 func _write_value(buf: StreamPeerBuffer, v: Variant, depth: int) -> bool:
 	if depth > _depth_limit:
 		return _fail(RSaveError.Code.TOO_DEEP, "nested deeper than %d levels, or the data contains itself" % max_depth)
+	if depth > _deepest:
+		_deepest = depth
 	_values += 1
 	if _values > max_values:
 		return _count_written(0)
@@ -371,6 +381,8 @@ static func _storable_utf8(s: String, u: PackedByteArray) -> bool:
 func _read_value(depth: int) -> Variant:
 	if depth > _depth_limit:
 		return _decode_fail("nested deeper than %d levels" % max_depth, RSaveError.Code.TOO_DEEP)
+	if depth > _deepest:
+		_deepest = depth
 	_values += 1
 	if _values > max_values:
 		return _decode_fail("more than %d values" % max_values, RSaveError.Code.TOO_LARGE)
@@ -665,6 +677,8 @@ func _jput(v: Variant, depth: int) -> Variant:
 	if depth > _depth_limit:
 		_fail(RSaveError.Code.TOO_DEEP, "nested deeper than %d levels, or the data contains itself" % max_depth)
 		return null
+	if depth > _deepest:
+		_deepest = depth
 	_values += 1
 	if _values > max_values:
 		_count_written(0)
@@ -951,6 +965,8 @@ static func _json_quote(s: String) -> String:
 func _jget(node: Variant, depth: int) -> Variant:
 	if depth > _depth_limit:
 		return _decode_fail("nested deeper than %d levels" % max_depth, RSaveError.Code.TOO_DEEP)
+	if depth > _deepest:
+		_deepest = depth
 	_values += 1
 	if _values > max_values:
 		return _decode_fail("more than %d values" % max_values, RSaveError.Code.TOO_LARGE)
@@ -1522,6 +1538,7 @@ func _begin() -> void:
 	_reason = ""
 	_segments.clear()
 	_values = 0
+	_deepest = 0
 
 
 ## Count n values written, as a load counts them. Saving refuses data that a load with the same

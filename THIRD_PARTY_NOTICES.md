@@ -3,6 +3,11 @@
 Ronin Save itself is MIT licensed (see LICENSE). The library in `addons/ronin_save/` contains no
 third-party code or assets and has no runtime dependency except the Godot engine.
 
+Since 0.2.0, `addons/ronin_save/` also carries a copy of `LICENSE` and its own
+`THIRD_PARTY_NOTICES.md` (and a short `README.md`), so a game that copies only that folder keeps the
+licence and the notices. The copy of `LICENSE` is byte-identical to the one at the root (a test,
+`tests/test_package.gd`, checks it).
+
 ## Bundled with the demo (not part of the addon)
 
 ### IBM Plex Mono
