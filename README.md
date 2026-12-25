@@ -178,8 +178,8 @@ run, on 2026-12-25 with Godot 4.5.1 on Windows 11: **59 passed, 0 failed**. Amon
   leaves a loadable save;
 * fuzzers, each with a fixed seed: 50,000 mutated files (seed 20261225) with 0 crashes and 0 wrong
   successes; 10,000 payloads mutated and resealed with valid hashes (seed 20261226); 240 compressed
-  streams of garbage (seed 20261227); 300 slot folders with random damage and deletions (seed 20261228), none of which
-  loaded wrong data;
+  streams of garbage (seed 20261227); 300 slot folders with random damage and deletions
+  (seed 20261228), none of which loaded wrong data;
 * any engine error that a test does not expect fails it (a Godot 4.5 `Logger` catches them);
 * the demo's keys and clicks, sent as input events to the running scene.
 

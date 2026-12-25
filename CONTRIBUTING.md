@@ -14,10 +14,10 @@ godot --headless --path . --import        # registers the RSave* class names; ru
 godot --headless --path . -s res://tests/run_tests.gd
 ```
 
-The suite took 37 to 81 seconds on the reference machine, depending on how busy its disk was. It prints
-one line per test, writes `tests/last-run.txt`, and exits with the number of failures. Run one suite with `-- --only=codec` (or `container`, `atomic`, `schema`,
-`migration`, `store`, `manager`, `demo`, `fuzz`). Open the project in the editor and press F5 to see the
-demo.
+The suite took 34 to 81 seconds on the reference machine, depending on how busy its disk was. It prints
+one line per test, writes `tests/last-run.txt`, and exits with the number of failures. Run one suite
+with `-- --only=codec` (or `container`, `atomic`, `schema`, `migration`, `store`, `manager`, `demo`,
+`fuzz`). Open the project in the editor and press F5 to see the demo.
 
 ## What a change needs
 

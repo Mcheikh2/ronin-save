@@ -20,7 +20,7 @@ func _initialize() -> void:
 		"seed": 9007199254740993, # 2^53 + 1: JSON would round it, this format does not
 	}
 	var saved := store.save_slot("slot-1", state, {"title": "Harbour, day 3", "playtime_sec": 754.0})
-	print("save: ok=%s, %d bytes, %s" % [saved.ok, saved.bytes_written, saved.detail])
+	print("save: ok=%s, bytes_written=%d, detail \"%s\"" % [saved.ok, saved.bytes_written, saved.detail])
 
 	var loaded := store.load_slot("slot-1")
 	if not loaded.ok:
