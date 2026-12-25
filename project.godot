@@ -12,11 +12,13 @@ config_version=5
 
 config/name="Ronin Save"
 config/description="Versioned saves for Godot 4.5: typed format, migrations, atomic writes, checksums, recovery. Demo: the archive room."
+run/main_scene="res://demo/main.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 
 [autoload]
 
 RoninCapture="*res://addons/ronin_capture/ronin_capture.gd"
+RoninSave="*res://addons/ronin_save/save_manager.gd"
 
 [debug]
 
@@ -26,6 +28,8 @@ file_logging/enable_file_logging.pc=false
 
 window/size/viewport_width=1600
 window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
 
 [editor]
 

@@ -16,6 +16,7 @@ const SUITES: Array[String] = [
 	"res://tests/test_migration.gd",
 	"res://tests/test_store.gd",
 	"res://tests/test_manager.gd",
+	"res://tests/test_demo.gd",
 	"res://tests/test_fuzz.gd",
 ]
 const TestCase := preload("res://tests/test_case.gd")

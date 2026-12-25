@@ -1,0 +1,76 @@
+Ronin Save benchmarks - Godot 4.5.1-stable (official) - Windows - AMD Ryzen 9 7900X 12-Core Processor - 24 logical cores - 2026-12-25 14:04:41
+Median of 7 runs after one warm-up run. Times in milliseconds, sizes in KiB (1024 bytes).
+Compression levels (project settings): zstd 3 (long distance matching false), deflate -1, gzip -1
+
+== genesis-like world: 1000669 values; binary form 3921.1 KiB; JSON form 5154.1 KiB (Godot's JSON.from_native + stringify, which is not exact: 8971.1 KiB)
+   encode binary    55.21   decode binary    82.80   encode JSON   310.99   decode JSON   177.48   (Godot from_native + stringify   363.50)
+   mode              KiB    ratio   compress   decompress
+   none           3921.1   100.0%       0.00         0.00
+   FastLZ         2436.0    62.1%      10.01         4.90
+   Deflate        1886.4    48.1%     162.82         9.54
+   Zstandard      1854.0    47.3%      11.70         3.89
+   gzip           1886.4    48.1%     157.07        11.11
+   JSON form compressed with zstd: 2081.7 KiB
+   store, binary form + zstd: save_slot   109.89   load_slot   123.58   file   1854.4 KiB   loaded data identical: yes
+   store, JSON form + zstd: save_slot   358.50   load_slot   212.47   file   2082.1 KiB   loaded data identical: yes
+
+== empires-like campaign: 248925 values; binary form 1149.1 KiB; JSON form 1372.4 KiB (Godot's JSON.from_native + stringify, which is not exact: 1763.0 KiB)
+   encode binary    82.26   decode binary   119.30   encode JSON   200.14   decode JSON    80.99   (Godot from_native + stringify    92.75)
+   mode              KiB    ratio   compress   decompress
+   none           1149.1   100.0%       0.00         0.00
+   FastLZ          346.9    30.2%       1.87         1.07
+   Deflate         233.4    20.3%      16.90         2.11
+   Zstandard       240.4    20.9%       1.77         0.66
+   gzip            233.4    20.3%      17.41         2.41
+   JSON form compressed with zstd: 273.6 KiB
+   store, binary form + zstd: save_slot    97.79   load_slot   117.47   file    240.8 KiB   loaded data identical: yes
+   store, JSON form + zstd: save_slot   219.25   load_slot    95.55   file    274.0 KiB   loaded data identical: yes
+
+== factory-like base: 86843 values; binary form 603.2 KiB; JSON form 451.4 KiB (Godot's JSON.from_native + stringify, which is not exact: 508.6 KiB)
+   encode binary    49.05   decode binary    74.13   encode JSON   139.19   decode JSON    62.28   (Godot from_native + stringify    39.51)
+   mode              KiB    ratio   compress   decompress
+   none            603.2   100.0%       0.00         0.00
+   FastLZ          252.4    41.8%       0.90         0.59
+   Deflate         140.1    23.2%      18.89         1.13
+   Zstandard       135.6    22.5%       2.08         0.80
+   gzip            140.1    23.2%      19.99         0.95
+   JSON form compressed with zstd: 150.6 KiB
+   store, binary form + zstd: save_slot    62.62   load_slot    70.33   file    135.9 KiB   loaded data identical: yes
+   store, JSON form + zstd: save_slot   159.46   load_slot    68.60   file    151.0 KiB   loaded data identical: yes
+
+== startup-wars-like company: 3470 values; binary form 37.1 KiB; JSON form 80.3 KiB (Godot's JSON.from_native + stringify, which is not exact: 66.4 KiB)
+   encode binary     2.85   decode binary     3.81   encode JSON    29.10   decode JSON     3.80   (Godot from_native + stringify     2.38)
+   mode              KiB    ratio   compress   decompress
+   none             37.1   100.0%       0.00         0.00
+   FastLZ           19.5    52.4%       0.04         0.01
+   Deflate          14.2    38.1%       0.99         0.06
+   Zstandard        14.0    37.8%       0.08         0.02
+   gzip             14.2    38.2%       1.00         0.07
+   JSON form compressed with zstd: 26.9 KiB
+   store, binary form + zstd: save_slot    13.26   load_slot     6.84   file     14.4 KiB   loaded data identical: yes
+   store, JSON form + zstd: save_slot    50.05   load_slot     6.74   file     27.3 KiB   loaded data identical: yes
+
+== arena-like profile: 657 values; binary form 19.0 KiB; JSON form 21.3 KiB (Godot's JSON.from_native + stringify, which is not exact: 22.7 KiB)
+   encode binary     0.98   decode binary     1.86   encode JSON     1.78   decode JSON     1.29   (Godot from_native + stringify     0.68)
+   mode              KiB    ratio   compress   decompress
+   none             19.0   100.0%       0.00         0.00
+   FastLZ            4.2    22.1%       0.01         0.00
+   Deflate           2.7    14.1%       0.10         0.01
+   Zstandard         2.7    14.2%       0.03         0.01
+   gzip              2.7    14.2%       0.11         0.02
+   JSON form compressed with zstd: 2.7 KiB
+   store, binary form + zstd: save_slot    10.85   load_slot     2.44   file      3.0 KiB   loaded data identical: yes
+   store, JSON form + zstd: save_slot    12.02   load_slot     1.94   file      3.1 KiB   loaded data identical: yes
+
+== all five payloads together (sum of stored sizes and of median times)
+   mode              KiB    ratio   compress   decompress
+   none           5729.4   100.0%       0.00         0.00
+   FastLZ         3058.9    53.4%      12.84         6.58
+   Deflate        2276.7    39.7%     199.71        12.86
+   Zstandard      2246.8    39.2%      15.66         5.39
+   gzip           2276.8    39.7%     195.58        14.55
+
+== listing 20 slots and 3 autosaves of the empires-like campaign, each slot with a 320x180 thumbnail
+   list_slots reading headers only    15.20   list_slots also checking every payload hash    32.53
+
+Total benchmark time 40.8 s
