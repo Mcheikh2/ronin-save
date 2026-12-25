@@ -1,0 +1,303 @@
+extends "res://tests/test_case.gd"
+## Slots, metadata, autosaves, listing, copying, deleting, recovery, quarantine, JSON export and
+## import, and a loaded game that continues exactly as the original.
+
+
+func test_slot_ids_are_checked_and_case_insensitive() -> void:
+	for good in ["slot-1", "Chapter 3: no", "Ines Vale's map", "東京", "a", "x".repeat(64)]:
+		var n := RSaveSlotNames.normalize(good)
+		if good.contains(":"):
+			ok(n == "", "a colon is refused: " + good)
+		else:
+			ok(n == good.to_lower(), "allowed: " + good)
+	for bad in ["", " lead", "trail ", ".hidden", "end.", "a/b", "a\\b", "what?", "star*", "con", "NUL", "com1.txt",
+			"x".repeat(65), "tab\there", "a|b", "<a>", "\"q\""]:
+		ok(RSaveSlotNames.normalize(bad) == "", "refused: " + bad.c_escape())
+	ok(not RSaveSlotNames.is_valid("autosave-1") and not RSaveSlotNames.is_valid("AutoSave"), "the autosave prefix is reserved")
+	ok(RSaveSlotNames.is_valid(RSaveSlotNames.from_title("Chapter 3: Lanterns / Final?")), "from_title makes a valid id")
+	ok(RSaveSlotNames.from_title("autosave") == "save-autosave", "from_title steers clear of the reserved prefix")
+	ok(RSaveSlotNames.from_title("") == "save", "from_title of nothing")
+	var store := make_store()
+	store.save_slot("Harbour", Expedition.sample_v3(3))
+	ok(store.load_slot("HARBOUR").ok, "ids are case-insensitive")
+	code(store.save_slot("autosave-0", {}).error, RSaveError.Code.INVALID_SLOT, "a manual save cannot take an autosave id")
+	code(store.save_slot("../escape", {}).error, RSaveError.Code.INVALID_SLOT, "no path tricks")
+	code(store.load_slot("con").error, RSaveError.Code.INVALID_SLOT, "device names")
+
+
+func test_metadata_is_recorded_and_kept() -> void:
+	var store := make_store()
+	var img := Expedition.render_image(Expedition.sample_v3(30))
+	var first := store.save_slot("one", Expedition.sample_v3(30), {"title": "Harbour, day 2", "playtime_sec": 754.25,
+		"thumbnail": img, "extra": {"location": "Harbour", "day": 2}})
+	code(first.error, RSaveError.Code.OK, "first save")
+	var r := store.load_slot("one")
+	ok(r.meta.title == "Harbour, day 2", "title")
+	ok(r.meta.playtime_sec == 754.25 and r.meta.playtime_text() == "0:12:34", "playtime %s" % r.meta.playtime_text())
+	ok(r.meta.game_version == "test-3" and r.meta.schema_version == 3, "versions")
+	ok(r.meta.kind == RSaveMeta.KIND_MANUAL and r.meta.save_count == 1, "kind and count")
+	ok(r.meta.run_id == "run-test", "run id")
+	same(r.meta.extra, {"location": "Harbour", "day": 2}, "extra summary")
+	ok(absf(r.meta.saved_unix - Time.get_unix_time_from_system()) < 60.0, "saved time is now")
+	var info := store.slot_info("one")
+	ok(RSaveThumbnail.decode(info.thumbnail) != null, "the thumbnail is listed and decodes")
+	var created := r.meta.created_unix
+	OS.delay_msec(20)
+	store.save_slot("one", Expedition.sample_v3(31), {"title": "Harbour, day 3", "playtime_sec": 800.0})
+	var again := store.load_slot("one")
+	ok(again.meta.created_unix == created, "the creation time is kept across saves")
+	ok(again.meta.saved_unix > created, "the save time moves")
+	ok(again.meta.save_count == 2, "the save count grows (%d)" % again.meta.save_count)
+	ok(store.slot_info("one").thumbnail.is_empty(), "a save without a thumbnail lists none")
+	for bad_thumb: Variant in ["picture".to_utf8_buffer(), PackedByteArray([0x89, 0x50, 0x4E, 0x47])]:
+		code(store.save_slot("one", Expedition.sample_v3(3), {"thumbnail": bad_thumb}).error, RSaveError.Code.INVALID_ARGUMENT, "a thumbnail that is not a PNG")
+	code(store.save_slot("one", Expedition.sample_v3(3), {"extra": {"bad": Node}}).error, RSaveError.Code.INVALID_ARGUMENT, "metadata that cannot be saved")
+	ok(store.load_slot("one").meta.title == "Harbour, day 3", "refused saves left the slot alone")
+
+
+func test_data_that_breaks_the_schema_or_cannot_be_saved_is_refused() -> void:
+	var store := make_store()
+	store.save_slot("slot", Expedition.sample_v3(10))
+	var before := read(store.slot_path("slot"))
+	var bad := Expedition.sample_v3(10)
+	bad["party"]["health"] = "full"
+	var r := store.save_slot("slot", bad)
+	code(r.error, RSaveError.Code.SCHEMA_MISMATCH, "wrong type refused at save time")
+	ok(r.detail.contains("data.party.health"), "with the path: " + r.detail)
+	var node := Node.new()
+	var with_node := Expedition.sample_v3(10)
+	with_node["party"]["leader"] = node
+	store.validate_on_save = false
+	code(store.save_slot("slot", with_node).error, RSaveError.Code.UNSUPPORTED_TYPE, "an Object is refused even without the schema")
+	node.free()
+	ok(read(store.slot_path("slot")) == before, "the slot's file is untouched by refused saves")
+
+
+func test_autosaves_rotate_and_never_touch_manual_slots() -> void:
+	var store := make_store()
+	store.autosave_count = 3
+	store.save_slot("manual", Expedition.sample_v3(5), {"title": "keep me"})
+	var manual_bytes := read(store.slot_path("manual"))
+	var seen := []
+	for i in 7:
+		var s := Expedition.sample_v3(5)
+		s["clock"]["day"] = 100 + i
+		var r := store.autosave(s, {"title": "Autosave %d" % i})
+		code(r.error, RSaveError.Code.OK, "autosave %d" % i)
+		ok(r.meta.sequence == i + 1, "sequence %d" % r.meta.sequence)
+		seen.append(r.slot_id)
+	same(seen, ["autosave-0", "autosave-1", "autosave-2", "autosave-0", "autosave-1", "autosave-2", "autosave-0"], "the ring order")
+	ok(read(store.slot_path("manual")) == manual_bytes, "the manual slot is byte for byte untouched")
+	var newest := store.load_autosave()
+	ok(newest.ok and int(newest.data["clock"]["day"]) == 106, "load_autosave gives the newest (day %d)" % int(newest.data["clock"]["day"]))
+	ok(newest.recovered_from == "", "from the newest file itself")
+	var files := files_in(store.autosave_dir())
+	ok(files.size() <= 6, "at most a file and a backup per ring entry (%s)" % str(files))
+	# A damaged newest autosave: load_autosave falls back to the next newest; the next autosave goes to
+	# the damaged entry first.
+	var p := store.slot_path("autosave-0")
+	var ab := read(p)
+	write(p, flip(ab, (ab.size() - 4) * 8))
+	var fallback := store.load_autosave()
+	ok(fallback.ok and int(fallback.data["clock"]["day"]) == 105, "fell back to day 105 (got %d)" % (int(fallback.data["clock"]["day"]) if fallback.ok else -1))
+	ok(fallback.recovered_from == "autosave-2", "from autosave-2 (%s)" % fallback.recovered_from)
+	var next := store.autosave(Expedition.sample_v3(5))
+	ok(next.slot_id == "autosave-0", "the damaged entry is replaced first (%s)" % next.slot_id)
+	ok(next.quarantined.size() == 1, "and the damaged file was moved to the quarantine")
+
+
+func test_list_sort_copy_and_delete() -> void:
+	var store := make_store()
+	var titles := {"b-slot": ["Bravo", 300.0], "a-slot": ["alpha", 100.0], "c-slot": ["Charlie", 200.0]}
+	for id: String in titles:
+		store.save_slot(id, Expedition.sample_v3(4), {"title": titles[id][0], "playtime_sec": titles[id][1]})
+		OS.delay_msec(15)
+	store.autosave(Expedition.sample_v3(4))
+	var ids := func(list: Array[RSaveSlotInfo]) -> Array:
+		var out := []
+		for e in list:
+			out.append(e.slot_id)
+		return out
+	same(ids.call(store.list_slots(RSaveStore.Sort.SAVED_NEWEST)), ["autosave-0", "c-slot", "a-slot", "b-slot"], "newest first")
+	same(ids.call(store.list_slots(RSaveStore.Sort.SAVED_OLDEST, false)), ["b-slot", "a-slot", "c-slot"], "oldest first, no autosaves")
+	same(ids.call(store.list_slots(RSaveStore.Sort.TITLE, false)), ["a-slot", "b-slot", "c-slot"], "by title, case-insensitive")
+	same(ids.call(store.list_slots(RSaveStore.Sort.PLAYTIME, false)), ["b-slot", "c-slot", "a-slot"], "longest playtime first")
+	same(ids.call(store.list_slots(RSaveStore.Sort.SLOT_ID, false)), ["a-slot", "b-slot", "c-slot"], "by id")
+	for e in store.list_slots():
+		ok(e.status == RSaveSlotInfo.Status.OK and e.meta != null, "%s lists as OK with metadata" % e.slot_id)
+	var c := store.copy_slot("a-slot", "d-slot")
+	code(c.error, RSaveError.Code.OK, "copy")
+	var copy := store.load_slot("d-slot")
+	same(copy.data, store.load_slot("a-slot").data, "the copy holds the same data")
+	ok(copy.meta.title == "alpha (copy)", "the copy is titled (copy): " + copy.meta.title)
+	ok(store.slot_info("d-slot").payload_sha256 == store.slot_info("a-slot").payload_sha256, "the payload is copied byte for byte")
+	code(store.copy_slot("a-slot", "a-slot").error, RSaveError.Code.INVALID_ARGUMENT, "copy onto itself")
+	code(store.copy_slot("missing", "e-slot").error, RSaveError.Code.NOT_FOUND, "copy of nothing")
+	code(store.copy_slot("autosave-0", "from-auto", "Kept autosave").error, RSaveError.Code.OK, "an autosave can be kept as a manual slot")
+	ok(store.load_slot("from-auto").meta.kind == RSaveMeta.KIND_MANUAL, "the kept autosave is a manual slot")
+	store.save_slot("a-slot", Expedition.sample_v3(5))
+	code(store.delete_slot("a-slot"), RSaveError.Code.OK, "delete")
+	ok(not FileAccess.file_exists(store.slot_path("a-slot")) and not FileAccess.file_exists(store.slot_path("a-slot") + ".bak"), "the file and its backup are gone")
+	code(store.delete_slot("a-slot"), RSaveError.Code.NOT_FOUND, "deleting twice")
+	code(store.load_slot("a-slot").error, RSaveError.Code.NOT_FOUND, "a deleted slot does not load")
+
+
+func test_damaged_save_recovers_from_its_backup_and_is_restored() -> void:
+	var store := make_store()
+	var day1 := Expedition.sample_v3(10)
+	var day2 := Expedition.sample_v3(20)
+	store.save_slot("slot", day1)
+	store.save_slot("slot", day2)
+	var path := store.slot_path("slot")
+	var b := read(path)
+	write(path, flip(b, (b.size() - 20) * 8 + 5))
+	var info := store.slot_info("slot")
+	ok(info.status == RSaveSlotInfo.Status.RECOVERABLE, "listed as RECOVERABLE (%s)" % info.status_name())
+	code(info.error, RSaveError.Code.PAYLOAD_CORRUPT, "the listing names the damage")
+	var r := store.load_slot("slot")
+	ok(r.ok and r.recovered_from == "backup", "recovered from the backup (%s)" % r.recovered_from)
+	same(r.data, day1, "the backup's data")
+	ok(r.message.contains("previous save"), "the player is told: " + r.message)
+	ok(r.attempts.size() == 2 and r.attempts[0]["error_name"] == "PAYLOAD_CORRUPT", "the attempts are listed")
+	ok(r.quarantined.size() == 1 and FileAccess.file_exists(r.quarantined[0]), "the damaged file is in the quarantine")
+	ok(read(r.quarantined[0]) == flip(b, (b.size() - 20) * 8 + 5), "the quarantined file is the damaged bytes, untouched")
+	var after := store.slot_info("slot")
+	ok(after.status == RSaveSlotInfo.Status.OK, "the slot is whole again (%s)" % after.status_name())
+	var again := store.load_slot("slot")
+	ok(again.ok and again.recovered_from == "", "the next load reads the slot's own file")
+	same(again.data, day1, "with the recovered data")
+
+
+func test_recovery_uses_autosaves_of_the_same_run_only() -> void:
+	var store := make_store()
+	store.run_id = "run-A"
+	store.save_slot("slot", Expedition.sample_v3(10))
+	store.save_slot("slot", Expedition.sample_v3(11))
+	var mine := Expedition.sample_v3(12)
+	store.autosave(mine)
+	store.run_id = "run-B"
+	store.autosave(Expedition.sample_v3(40))
+	store.run_id = "run-A"
+	var path := store.slot_path("slot")
+	write(path, flip(read(path), (read(path).size() - 3) * 8))
+	var bak := read(path + ".bak")
+	write(path + ".bak", flip(bak, (bak.size() - 3) * 8))
+	var r := store.load_slot("slot")
+	ok(r.ok and r.recovered_from == "autosave-0", "recovered from the run's own autosave (%s, %s)" % [r.recovered_from, r.error_name()])
+	same(r.data, mine, "with that autosave's data")
+	ok(r.message.contains("autosave"), "the player is told: " + r.message)
+	ok(r.alternatives.has("autosave-1"), "the other run's autosave is offered as an alternative, not loaded")
+	# Both files unreadable down to their headers: the run is unknown, nothing is guessed.
+	var lost := make_store(3, "lost")
+	lost.run_id = "run-A"
+	lost.save_slot("slot", Expedition.sample_v3(10))
+	lost.autosave(Expedition.sample_v3(12))
+	write(lost.slot_path("slot"), "garbage".to_utf8_buffer())
+	var none := lost.load_slot("slot")
+	code(none.error, RSaveError.Code.NOT_A_SAVE, "nothing recovered when the slot's run is unknown")
+	ok(none.alternatives == PackedStringArray(["autosave-0"]), "the valid autosave is offered (%s)" % str(none.alternatives))
+	lost.recover_from_other_runs = true
+	var guessed := lost.load_slot("slot")
+	ok(guessed.ok and guessed.recovered_from == "autosave-0", "with recover_from_other_runs the newest autosave is used")
+
+
+func test_quarantine_keeps_only_the_newest_damaged_files() -> void:
+	var store := make_store()
+	store.keep_quarantined = 3
+	for i in 6:
+		store.save_slot("slot", Expedition.sample_v3(5))
+		store.save_slot("slot", Expedition.sample_v3(6))
+		write(store.slot_path("slot"), ("damaged %d" % i).to_utf8_buffer())
+		var r := store.load_slot("slot")
+		ok(r.ok and r.recovered_from == "backup", "round %d recovers" % i)
+	var kept := files_in(store.quarantine_dir())
+	ok(kept.size() == 3, "three damaged files kept (%d)" % kept.size())
+
+
+func test_wrong_types_inside_a_valid_file_are_refused() -> void:
+	# A hand-edited save with correct checksums but a string where a number belongs: refused, and the
+	# backup is used, instead of the game loading half of it.
+	var store := make_store()
+	var good := Expedition.sample_v3(10)
+	store.save_slot("slot", good)
+	var forged := Expedition.sample_v3(10)
+	forged["party"]["health"] = "infinite"
+	store.validate_on_save = false
+	store.save_slot("slot", forged)
+	store.validate_on_save = true
+	var direct := store.read_file(store.slot_path("slot"))
+	code(direct.error, RSaveError.Code.SCHEMA_MISMATCH, "the forged file on its own")
+	ok(direct.detail.contains("data.party.health"), "names the field: " + direct.detail)
+	var r := store.load_slot("slot")
+	ok(r.ok and r.recovered_from == "backup", "the slot falls back to its backup (%s)" % r.recovered_from)
+	same(r.data, good, "the good data")
+
+
+func test_export_edit_and_import_json() -> void:
+	var store := make_store()
+	var state := Expedition.sample_v3(25)
+	store.save_slot("slot", state, {"title": "Ridge"})
+	var ex := store.export_json("slot")
+	code(ex.error, RSaveError.Code.OK, "export")
+	ok(ex.text.contains("\"title\": \"Ridge\"") and ex.text.contains("\"Vector2i\""), "readable export")
+	var im := store.import_json("copy", ex.text)
+	code(im.error, RSaveError.Code.OK, "import")
+	same(store.load_slot("copy").data, state, "import gives the exported data")
+	ok(store.load_slot("copy").meta.title == "Ridge", "and its title")
+	var edited := ex.text.replace("\"name\": \"Mara Quist\"", "\"name\": \"Mara Q.\"")
+	code(store.import_json("edited", edited).error, RSaveError.Code.OK, "a hand edit that fits the schema")
+	ok(store.load_slot("edited").data["party"]["name"] == "Mara Q.", "is applied")
+	var broken := ex.text.replace("\"health\": ", "\"health\": \"lots\", \"was\": ")
+	ok(store.import_json("broken", broken).error != RSaveError.Code.OK, "a hand edit that breaks the schema is refused")
+	ok(not FileAccess.file_exists(store.slot_path("broken")), "and writes nothing")
+	var old := store.import_json("old", RSaveCodec.new().to_json({"slot": "x", "schema_version": 1, "meta": {}, "data": Expedition.sample_v1()}))
+	ok(old.ok and old.migrated_from == 1, "an exported version 1 document is migrated on import")
+	var newer := store.import_json("newer", RSaveCodec.new().to_json({"schema_version": 9, "data": {}}))
+	code(newer.error, RSaveError.Code.NEWER_SCHEMA, "a newer document")
+	code(store.import_json("junk", "{not json").error, RSaveError.Code.DECODE_FAILED, "junk text")
+
+
+func test_a_loaded_game_continues_exactly_like_the_original() -> void:
+	for encoding in [RSaveContainer.Encoding.BINARY, RSaveContainer.Encoding.JSON]:
+		var store := make_store(3, "enc-%d" % encoding)
+		store.encoding = encoding
+		var straight := Expedition.new_state(777, "Control")
+		for i in 400:
+			Expedition.step(straight)
+		var resumed := Expedition.new_state(777, "Control")
+		for i in 200:
+			Expedition.step(resumed)
+		code(store.save_slot("mid", resumed).error, RSaveError.Code.OK, "save at step 200")
+		var r := store.load_slot("mid")
+		var loaded: Dictionary = r.data
+		same(loaded, resumed, "the loaded state equals the saved one (encoding %d)" % encoding)
+		for i in 200:
+			Expedition.step(loaded)
+		same(loaded, straight, "after 200 more steps the loaded game equals the one never saved (encoding %d)" % encoding)
+	note("a 400-step expedition saved at step 200 and continued matched the uninterrupted run bit for bit, in both encodings")
+
+
+func test_hostile_files_in_the_slot_folder_never_load_wrong_data() -> void:
+	var store := make_store()
+	var good := Expedition.sample_v3(10)
+	store.save_slot("slot", good)
+	var path := store.slot_path("slot")
+	var zeros := PackedByteArray()
+	zeros.resize(4096)
+	for content: PackedByteArray in [PackedByteArray(), "x".to_utf8_buffer(), zeros, fixture("expedition-v3.rsav").slice(0, 104)]:
+		write(path, content)
+		var r := store.load_slot("slot")
+		ok(not r.ok or exact(r.data, good), "odd content of %d bytes never loads as other data" % content.size())
+		store.save_slot("slot", good)
+	# A folder where the slot file should be, and a slot list with junk files around it.
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(path + ".bak")
+	DirAccess.make_dir_recursive_absolute(path)
+	var r := store.load_slot("slot")
+	ok(not r.ok, "a folder named like the slot does not load (%s)" % r.error_name())
+	write(store.slots_dir().path_join("notes.txt"), "hello".to_utf8_buffer())
+	write(store.slots_dir().path_join("autosave-0.rsav"), "x".to_utf8_buffer())
+	write(store.slots_dir().path_join("half.rsav.tmp.old"), "x".to_utf8_buffer())
+	var list := store.list_slots()
+	ok(list.size() <= 1, "junk files are not listed as slots (%d listed)" % list.size())
+	DirAccess.remove_absolute(path)

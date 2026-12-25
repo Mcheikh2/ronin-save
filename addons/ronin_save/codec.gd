@@ -111,9 +111,21 @@ static var _type_of_name: Dictionary[String, int] = _invert_names(_name_of_type)
 static var _float_text := RegEx.create_from_string("^(\\S+) \\(0x([0-9a-f]+)\\)$")
 static var _int_text := RegEx.create_from_string("^-?[0-9]{1,19}$")
 static var _base64 := RegEx.create_from_string("^[A-Za-z0-9+/]*={0,2}$")
+static var _decimal := RegEx.create_from_string("^(-?[0-9]+(\\.[0-9]+)?)(?:[eE]([+-]?[0-9]{1,4}))?$")
+static var _json_number := RegEx.create_from_string("^-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?$")
+
+
+## A number in the JSON tree with the exact text to write for it.
+class JsonNumber:
+	extends RefCounted
+	var text: String
+
+	func _init(t: String) -> void:
+		text = t
 
 ## Deepest nesting of arrays and dictionaries accepted when encoding or decoding. Data that contains
-## itself is caught by this limit too. GDScript's own call stack allows 1024 frames.
+## itself is caught by this limit too. Values above 250 count as 250: GDScript's call stack allows
+## 1024 frames and each level of nesting uses up to three.
 var max_depth: int = 64
 ## Most values (each element of an Array or Dictionary, each key, each scalar) one decode may produce.
 ## A packed array counts as one value. Bounds the memory a hostile file can make the decoder allocate.
@@ -130,6 +142,7 @@ var _p := 0
 var _n := 0
 var _width := 4
 var _values := 0
+var _depth_limit := 64
 
 
 # ---------------------------------------------------------------------------------------------- binary
@@ -178,7 +191,7 @@ func _from_binary() -> Variant:
 
 
 func _write_value(buf: StreamPeerBuffer, v: Variant, depth: int) -> bool:
-	if depth > max_depth:
+	if depth > _depth_limit:
 		return _fail(RSaveError.Code.TOO_DEEP, "nested deeper than %d levels, or the data contains itself" % max_depth)
 	var t := typeof(v)
 	match t:
@@ -330,7 +343,7 @@ static func _storable_utf8(s: String, u: PackedByteArray) -> bool:
 
 
 func _read_value(depth: int) -> Variant:
-	if depth > max_depth:
+	if depth > _depth_limit:
 		return _decode_fail("nested deeper than %d levels" % max_depth, RSaveError.Code.TOO_DEEP)
 	_values += 1
 	if _values > max_values:
@@ -425,6 +438,9 @@ func _read_value(depth: int) -> Variant:
 			var n := _count(4)
 			if n < 0:
 				return null
+			if n > max_values - _values:
+				return _decode_fail("more than %d values" % max_values, RSaveError.Code.TOO_LARGE)
+			_values += n
 			var out := PackedStringArray()
 			out.resize(n)
 			for i in n:
@@ -473,6 +489,8 @@ func _get_array(depth: int, element_type: int, typed: bool) -> Variant:
 	var n := _count(1)
 	if n < 0:
 		return null
+	if n > max_values - _values:
+		return _decode_fail("more than %d values" % max_values, RSaveError.Code.TOO_LARGE)
 	var out: Array = []
 	out.resize(n)
 	for i in n:
@@ -567,7 +585,7 @@ func to_json(value: Variant, indent: String = "\t") -> String:
 		_finish_error()
 		return ""
 	var doc := {"ronin_save_json": JSON_VERSION, "real_width": REAL_WIDTH, "value": tree}
-	return JSON.stringify(doc, indent, false, true)
+	return _print(doc, indent, 0)
 
 
 ## Decode the JSON form. Returns null and sets [member error] on any problem; never prints.
@@ -581,6 +599,10 @@ func from_json(text: String) -> Variant:
 
 
 func _from_json(text: String) -> Variant:
+	# Godot's parser builds the whole tree before any check here can run, so bound its size first:
+	# every value after the first needs a comma, and every container a bracket.
+	if text.count(",") + text.count("[") + text.count("{") > max_values:
+		return _decode_fail("more than %d values" % max_values, RSaveError.Code.TOO_LARGE)
 	var parser := JSON.new()
 	if parser.parse(text) != OK:
 		return _decode_fail("not JSON (line %d: %s)" % [parser.get_error_line(), parser.get_error_message()])
@@ -600,7 +622,7 @@ func _from_json(text: String) -> Variant:
 
 
 func _jput(v: Variant, depth: int) -> Variant:
-	if depth > max_depth:
+	if depth > _depth_limit:
 		_fail(RSaveError.Code.TOO_DEEP, "nested deeper than %d levels, or the data contains itself" % max_depth)
 		return null
 	var t := typeof(v)
@@ -620,8 +642,8 @@ func _jput(v: Variant, depth: int) -> Variant:
 			# and Godot's JSON reader returns the same bits; otherwise it is tagged.
 			var x: float = v
 			var plain: Variant = _jfloat(x, 8)
-			if plain is float and x != floorf(x):
-				return x
+			if plain is JsonNumber and x != floorf(x):
+				return plain
 			return {"float": plain}
 		TYPE_STRING_NAME, TYPE_NODE_PATH:
 			return {_name_of_type[t]: String(v)} if _jtext_ok(String(v)) else null
@@ -664,8 +686,16 @@ func _jput(v: Variant, depth: int) -> Variant:
 			if v.size() > JSON_LIST_LIMIT:
 				return {_name_of_type[t]: Marshalls.raw_to_base64(v.to_byte_array())}
 			var items: Array = []
-			for x: float in v:
-				items.append(_jfloat(x, w))
+			var raw: PackedByteArray = v.to_byte_array()
+			for i in v.size():
+				var x: float = v[i]
+				if w == 4 and is_nan(x):
+					# Reading a float32 element as a 64-bit float quiets a signaling NaN: take the stored bits.
+					var word := raw.slice(i * 4, i * 4 + 4)
+					word.reverse()
+					items.append("nan (0x%s)" % word.hex_encode())
+				else:
+					items.append(_jfloat(x, w))
 			return {_name_of_type[t]: items}
 		TYPE_PACKED_STRING_ARRAY:
 			var a: PackedStringArray = v
@@ -756,25 +786,101 @@ static func _jint(x: int) -> Variant:
 	return str(x)
 
 
-## A float as a JSON number when Godot's JSON reader returns the same bits (at width 4: the same
-## float32), otherwise as "<decimal> (0x<bits>)": exact, and still readable.
+## A float as a JSON number (a [JsonNumber] holding its shortest exact text) when Godot's JSON reader
+## returns the same bits (at width 4: the same float32), otherwise as "<decimal> (0x<bits>)": exact,
+## and still readable. Negative zero always takes the text form.
 static func _jfloat(x: float, width: int) -> Variant:
+	var bits := float_bits_hex(x) if width == 8 else float32_bits_hex(x)
 	if is_finite(x):
-		var text := JSON.stringify(x, "", false, true)
-		var back := text.to_float()
-		if width == 8 and float_bits_hex(back) == float_bits_hex(x):
-			return x
-		if width == 4 and float32_bits_hex(back) == float32_bits_hex(x):
-			return x
-		if x == 0.0 and text.begins_with("0"):
-			text = "-" + text # Godot writes -0.0 as "0.0"; the label shows the sign the bits carry
-		return "%s (0x%s)" % [text, float_bits_hex(x) if width == 8 else float32_bits_hex(x)]
+		var negative_zero := x == 0.0 and bits.begins_with("8")
+		if not negative_zero:
+			var exact := _exact_text(x, width)
+			if exact != "":
+				return JsonNumber.new(exact)
+		var text := String.num_scientific(x)
+		if negative_zero and not text.begins_with("-"):
+			text = "-" + text
+		return "%s (0x%s)" % [text, bits]
 	var word := "nan" if is_nan(x) else ("inf" if x > 0.0 else "-inf")
-	return "%s (0x%s)" % [word, float_bits_hex(x) if width == 8 else float32_bits_hex(x)]
+	return "%s (0x%s)" % [word, bits]
+
+
+## The shortest of Godot's decimal forms of x that reads back as exactly x (at width 4: as the same
+## float32) and is a valid JSON number, or "" when none does. Godot's reader is not exact for every
+## text (it reads "1.4e-45" as 0), so every candidate is checked by reading it back.
+static func _exact_text(x: float, width: int) -> String:
+	var best := ""
+	for candidate: String in [String.num_scientific(x), str(x), JSON.stringify(x, "", false, true)]:
+		# A whole number gets ".0", so the text reads as a float ("3.0", not "3").
+		var text := candidate if (candidate.contains(".") or candidate.containsn("e")) else candidate + ".0"
+		if (best != "" and text.length() >= best.length()) or _json_number.search(text) == null:
+			continue
+		var back := text.to_float()
+		if (width == 8 and float_bits_hex(back) == float_bits_hex(x)) or (width == 4 and float32_bits_hex(back) == float32_bits_hex(x)):
+			best = text
+	return best
+
+
+## The value of a decimal label such as "3.56e-29", computed without Godot's reader (which loses
+## very small exponents); null when the text is not a decimal number.
+static func _decimal_value(word: String) -> Variant:
+	var m := _decimal.search(word)
+	if m == null:
+		return null
+	var mantissa := m.get_string(1).to_float()
+	var e := m.get_string(3).to_int() if m.get_string(3) != "" else 0
+	if e < -290:
+		return mantissa * pow(10.0, e + 290) * 1e-290
+	if e > 290:
+		return mantissa * pow(10.0, e - 290) * 1e290
+	return mantissa * pow(10.0, e)
+
+
+## Writes the JSON tree: short lists and single-key objects (tagged values) on one line, the rest one
+## entry per line. An empty indent writes everything on one line.
+static func _print(node: Variant, indent: String, level: int) -> String:
+	if node is JsonNumber:
+		return (node as JsonNumber).text
+	match typeof(node):
+		TYPE_NIL:
+			return "null"
+		TYPE_BOOL:
+			return "true" if node else "false"
+		TYPE_INT:
+			return str(node)
+		TYPE_FLOAT:
+			return JSON.stringify(node, "", false, true)
+		TYPE_STRING:
+			return JSON.stringify(node)
+		TYPE_ARRAY:
+			var a: Array = node
+			if a.is_empty():
+				return "[]"
+			var parts := PackedStringArray()
+			for x: Variant in a:
+				parts.append(_print(x, indent, level + 1))
+			return _wrap("[", "]", parts, indent, level, true)
+		TYPE_DICTIONARY:
+			var d: Dictionary = node
+			if d.is_empty():
+				return "{}"
+			var parts := PackedStringArray()
+			for k: Variant in d:
+				parts.append("%s: %s" % [JSON.stringify(str(k)), _print(d[k], indent, level + 1)])
+			return _wrap("{", "}", parts, indent, level, d.size() == 1)
+	return "null"
+
+
+static func _wrap(open: String, close: String, parts: PackedStringArray, indent: String, level: int, may_inline: bool) -> String:
+	var inline := open + ", ".join(parts) + close
+	if indent == "" or (may_inline and inline.length() <= 100 and not inline.contains("\n")):
+		return inline
+	var pad := "\n" + indent.repeat(level + 1)
+	return open + pad + ("," + pad).join(parts) + "\n" + indent.repeat(level) + close
 
 
 func _jget(node: Variant, depth: int) -> Variant:
-	if depth > max_depth:
+	if depth > _depth_limit:
 		return _decode_fail("nested deeper than %d levels" % max_depth, RSaveError.Code.TOO_DEEP)
 	_values += 1
 	if _values > max_values:
@@ -869,7 +975,17 @@ func _jget_tagged(tag: String, body: Variant, depth: int) -> Variant:
 			var fl := _jfloats(body, (body as Array).size(), w)
 			if error != RSaveError.Code.OK:
 				return null
-			return PackedFloat32Array(Array(fl)) if w == 4 else fl
+			if w == 8:
+				return fl
+			# Build float32 elements from their bits, so that NaN payloads stay exactly as written.
+			var raw := PackedFloat32Array(Array(fl)).to_byte_array()
+			for i in fl.size():
+				if is_nan(fl[i]):
+					var word := (_float_text.search(body[i]).get_string(2) as String).hex_decode()
+					word.reverse()
+					for k in 4:
+						raw[i * 4 + k] = word[k]
+			return raw.to_float32_array()
 		"PackedVector2Array", "PackedVector3Array", "PackedVector4Array", "PackedColorArray":
 			return _jget_packed_vectors(tag, body)
 	if tag.begins_with("Array[") and tag.ends_with("]"):
@@ -1025,9 +1141,9 @@ func _jfloat_of(x: Variant, width: int) -> Variant:
 		consistent = word == "nan"
 	elif is_inf(value):
 		consistent = word == ("inf" if value > 0.0 else "-inf")
-	elif word.is_valid_float():
-		var approx := word.to_float()
-		consistent = absf(approx - value) <= maxf(absf(value) * 1e-12, 1e-300)
+	else:
+		var approx: Variant = _decimal_value(word)
+		consistent = approx != null and (absf(float(approx) - value) <= absf(value) * 1e-9 or absf(float(approx) - value) <= 1e-310)
 	if not consistent:
 		return _decode_fail("float text \"%s\" disagrees with its bits; write a plain number to change it" % str(x).left(48))
 	return value
@@ -1319,6 +1435,7 @@ static func type_label(t: int) -> String:
 
 
 func _begin() -> void:
+	_depth_limit = clampi(max_depth, 1, 250)
 	error = RSaveError.Code.OK
 	error_detail = ""
 	_reason = ""

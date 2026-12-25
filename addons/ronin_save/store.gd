@@ -101,7 +101,7 @@ func save_slot(slot_id: String, data: Dictionary, info: Dictionary = {}) -> RSav
 func autosave(data: Dictionary, info: Dictionary = {}) -> RSaveResult:
 	var t0 := Time.get_ticks_usec()
 	var r := RSaveResult.new()
-	var heads := _autosave_heads()
+	var heads := _autosave_heads(true)
 	var next_sequence := 1
 	for h in heads:
 		if h["ok"]:
@@ -224,14 +224,14 @@ func load_slot(slot_id: String) -> RSaveResult:
 		return _adopt(r, primary, "", t0)
 	if primary.error == RSaveError.Code.NEWER_SCHEMA or primary.error == RSaveError.Code.UNSUPPORTED_CONTAINER:
 		return _done(r, primary.error, primary.detail, t0)
-	if primary.error == RSaveError.Code.NOT_FOUND and FileAccess.file_exists(path + ".tmp"):
-		# The game stopped between moving the old save aside and renaming the new one into place. The
-		# temporary file was already read back and checked before that, so if it passes every check
-		# again it is the newest complete save: finish the rename and use it.
+	if (primary.error == RSaveError.Code.NOT_FOUND or RSaveError.is_damage(primary.error)) and FileAccess.file_exists(path + ".tmp"):
+		# A save was interrupted after its temporary file was written (a left-over temporary file is always
+		# from the latest write to this slot). If it passes every check it is the newest complete save:
+		# move the slot's damaged file aside, finish the rename and use it.
 		var pending := read_file(path + ".tmp")
 		_note(r, "unfinished write", path + ".tmp", pending)
 		if pending.ok:
-			if DirAccess.rename_absolute(path + ".tmp", path) == OK:
+			if _quarantine_if_damaged(r, path, primary.error) and DirAccess.rename_absolute(path + ".tmp", path) == OK:
 				pending.path = path
 			return _adopt(r, pending, "unfinished write", t0)
 	var backup := read_file(bak)
@@ -435,7 +435,7 @@ func slot_info(slot_id: String, verify_payload: bool = true) -> RSaveSlotInfo:
 	var bak_path := info.path + ".bak"
 	info.has_backup = FileAccess.file_exists(bak_path)
 	var b: RSaveContainer = null
-	if c.error == RSaveError.Code.NOT_FOUND and FileAccess.file_exists(info.path + ".tmp"):
+	if (c.error == RSaveError.Code.NOT_FOUND or RSaveError.is_damage(c.error)) and FileAccess.file_exists(info.path + ".tmp"):
 		# An unfinished write: load_slot finishes it when the temporary file passes every check.
 		var t := RSaveContainer.from_file(info.path + ".tmp", limits, RSaveContainer.Read.CHECK)
 		if t.error == RSaveError.Code.OK and t.schema_version <= schema_version:
@@ -475,9 +475,9 @@ func slot_info(slot_id: String, verify_payload: bool = true) -> RSaveSlotInfo:
 
 # ------------------------------------------------------------------------------------- copy and delete
 
-## Copy a slot to another slot. The source must pass every check; its payload is copied byte for byte
-## (no decode, no re-compression) with new metadata: the new title (or "<title> (copy)"), a new
-## creation time, the original save time, playtime and run.
+## Copy a slot (or an autosave) to a manual slot. The source must pass every check; its payload is
+## not decoded and is stored again with the same encoding and compression, with new metadata: the new
+## title (or "<title> (copy)"), a new creation time, and the original save time, playtime and run.
 func copy_slot(from_id: String, to_id: String, new_title: String = "") -> RSaveResult:
 	var t0 := Time.get_ticks_usec()
 	var r := RSaveResult.new()
@@ -636,13 +636,16 @@ func _run_of(path: String) -> Variant:
 	return m.run_id if m != null else null
 
 
-func _autosave_heads() -> Array[Dictionary]:
+## The autosave ring entries: index, path, exists, ok, sequence, run_id. With verify_payload the
+## payloads are checked too (autosave() does, so that a damaged entry is the one replaced first).
+func _autosave_heads(verify_payload: bool = false) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	var mode := RSaveContainer.Read.CHECK if verify_payload else RSaveContainer.Read.HEAD
 	for i in maxi(1, autosave_count):
 		var p := autosave_dir().path_join("autosave-%d%s" % [i, EXTENSION])
 		var h := {"index": i, "path": p, "exists": FileAccess.file_exists(p), "ok": false, "sequence": -1, "run_id": ""}
 		if h["exists"]:
-			var c := RSaveContainer.from_file(p, limits, RSaveContainer.Read.HEAD)
+			var c := RSaveContainer.from_file(p, limits, mode)
 			var m := _meta_of(c) if c.error == RSaveError.Code.OK else null
 			if m != null:
 				h["ok"] = true
@@ -685,7 +688,7 @@ func _adopt(r: RSaveResult, from: RSaveResult, recovered_from: String, t0: int) 
 		r.detail = "loaded %s%s" % [from.path.get_file(), "" if from.migrated_from == 0 else " (migrated from schema version %d)" % from.migrated_from]
 	elif recovered_from == "unfinished write":
 		r.message = "The game stopped while saving. That save was complete and has been loaded."
-		r.detail = "the slot's file was missing; its checked temporary file was renamed into place"
+		r.detail = "the slot's file was missing or damaged; the checked temporary file of an interrupted save was used"
 	elif recovered_from == "backup":
 		r.message = "Your latest save could not be read. The previous save of this slot was restored."
 		r.detail = "the slot's file failed (%s); loaded its backup" % r.attempts[0]["error_name"]

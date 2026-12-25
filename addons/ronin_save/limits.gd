@@ -6,9 +6,9 @@ extends RefCounted
 ## decompression, and the decoder stops at [member max_depth] and [member max_values].
 
 ## Largest file read or written, in bytes.
-var max_file_bytes: int = 256 * 1024 * 1024
+var max_file_bytes: int = 64 * 1024 * 1024
 ## Largest payload after decompression, in bytes.
-var max_payload_bytes: int = 256 * 1024 * 1024
+var max_payload_bytes: int = 64 * 1024 * 1024
 ## Largest metadata section, in bytes (title, times, versions, the game's own summary).
 var max_meta_bytes: int = 64 * 1024
 ## Largest thumbnail, in bytes of PNG.

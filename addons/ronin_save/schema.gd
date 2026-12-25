@@ -5,14 +5,13 @@ extends RefCounted
 ## half and failing later in play (the defect the wave-1 RONIN games each fixed by hand).
 ##
 ## [codeblock]
-## const S := RSaveSchema
-## var schema := S.dict({
-##     "day": S.integer().between(1, 100000),
-##     "explorer": S.of_type(TYPE_VECTOR2I),
-##     "inventory": S.dict_of(S.string_name(), S.integer().between(0, 999)),
-##     "terrain": S.packed(TYPE_PACKED_BYTE_ARRAY).size(48 * 27).between(0, 5),
-##     "journal": S.packed(TYPE_PACKED_STRING_ARRAY).size_between(0, 500),
-##     "notes": S.text().max_length(2000).optional(),
+## var schema := RSaveSchema.dict({
+##     "day": RSaveSchema.integer().between(1, 100000),
+##     "explorer": RSaveSchema.of_type(TYPE_VECTOR2I),
+##     "inventory": RSaveSchema.dict_of(RSaveSchema.string_name(), RSaveSchema.integer().between(0, 999)),
+##     "terrain": RSaveSchema.packed(TYPE_PACKED_BYTE_ARRAY).size(48 * 27).between(0, 5),
+##     "journal": RSaveSchema.packed(TYPE_PACKED_STRING_ARRAY).size_between(0, 500),
+##     "notes": RSaveSchema.text().max_length(2000).optional(),
 ## })
 ## var problems := schema.validate(data)   # PackedStringArray, empty when the data matches
 ## [/codeblock]
