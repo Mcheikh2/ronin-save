@@ -8,7 +8,7 @@ extends RefCounted
 ##     show_notice(r.message)          # a sentence fit for players
 ##     push_warning(r.detail)          # what went wrong, for developers
 ## elif r.recovered_from != "":
-##     show_notice(r.message)          # "Your latest save was damaged. The previous save was restored."
+##     show_notice(r.message)          # "Your latest save could not be read. The previous save of this slot was restored."
 ## apply_state(r.data)
 ## [/codeblock]
 

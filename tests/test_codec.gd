@@ -10,10 +10,11 @@ func _every_type() -> Dictionary:
 	var typed_vectors: Array[Vector2] = [Vector2(1, 2), Vector2(-0.5, 3.25)]
 	var typed_dict: Dictionary[String, int] = {"a": 1, "b": -2}
 	var names_to_arrays: Dictionary[StringName, Array] = {&"west": [1, 2], &"east": []}
+	# "tiny" is the smallest subnormal, built from its bits: in Godot 4.5 a literal such as 5e-324 reads as 0.0.
 	return {
 		"nil": null, "yes": true, "no": false,
 		"int": 42, "negative": -7, "int_max": 9223372036854775807, "int_min": -9223372036854775807 - 1,
-		"float": 0.1, "whole_float": 12.0, "third": 1.0 / 3.0, "tiny": 5e-324, "huge": 1.7976931348623157e308,
+		"float": 0.1, "whole_float": 12.0, "third": 1.0 / 3.0, "tiny": RSaveCodec.hex_to_float("0000000000000001"), "huge": 1.7976931348623157e308,
 		"text": "Grüße, 東京, " + char(0x1F5FA) + " \"quoted\" \\ back\tslash\nnew line", "empty": "",
 		"string_name": &"inventory", "node_path": NodePath("Party/Leader:position"),
 		"v2": Vector2(1.5, -2.25), "v2i": Vector2i(-3, 4), "v3": Vector3(0.1, 0.2, 0.3), "v3i": Vector3i(1, 2, 3),
