@@ -26,6 +26,8 @@ const NAMES: Array[String] = ["Ada Morrow", "Kenji Arai", "Lena Fosk", "Ravi Dun
 
 enum Mode { DETAILS, FILE, MIGRATION, LOAD, EXPORT, NOTE }
 
+## The folder of the demo archive. A test sets its own folder before the room enters the tree.
+var root_dir: String = ROOT
 var state: Dictionary = {}
 var slots: Array[RSaveSlotInfo] = []
 var selected_id := ""
@@ -52,7 +54,7 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	focus_mode = Control.FOCUS_ALL
 	theme = S.button_theme()
-	RoninSave.configure(ROOT, Expedition.VERSION, GAME_VERSION, Expedition.migrations(), Expedition.schema())
+	RoninSave.configure(root_dir, Expedition.VERSION, GAME_VERSION, Expedition.migrations(), Expedition.schema())
 	RoninSave.saved.connect(_on_saved)
 	RoninSave.loaded.connect(_on_loaded)
 	RoninSave.recovered.connect(_on_recovered)
@@ -181,8 +183,8 @@ func export_selected() -> void:
 	if not r.ok:
 		_note("NOT EXPORTED", "%s\n\n%s: %s" % [r.message, r.error_name(), r.detail])
 		return
-	DirAccess.make_dir_recursive_absolute(ROOT.path_join("exports"))
-	export_path = ROOT.path_join("exports").path_join(info.slot_id + ".json")
+	DirAccess.make_dir_recursive_absolute(root_dir.path_join("exports"))
+	export_path = root_dir.path_join("exports").path_join(info.slot_id + ".json")
 	var f := FileAccess.open(export_path, FileAccess.WRITE)
 	if f != null:
 		f.store_string(r.text)
@@ -238,7 +240,7 @@ func damage_selected(also_backup: bool = false) -> void:
 
 
 func reset_archive() -> void:
-	_wipe(ROOT)
+	_wipe(root_dir)
 	restored.clear()
 	ledger.clear()
 	_thumbs.clear()
@@ -430,6 +432,15 @@ func _page_range() -> Array:
 	return range(page * PER_PAGE, mini(slots.size(), (page + 1) * PER_PAGE))
 
 
+## Where a slot's box is drawn on the current page, in the room's coordinates; an empty rect when the
+## slot is not on this page. The input test clicks there.
+func box_rect_of(id: String) -> Rect2:
+	for i in _page_range():
+		if slots[i].slot_id == id:
+			return _box_rect(i - page * PER_PAGE)
+	return Rect2()
+
+
 func _box_rect(index_on_page: int) -> Rect2:
 	var col := index_on_page % COLUMNS
 	var row := index_on_page / COLUMNS
@@ -437,7 +448,9 @@ func _box_rect(index_on_page: int) -> Rect2:
 
 
 func _wipe(dir: String) -> void:
-	if not dir.begins_with(ROOT):
+	# Only ever inside the archive folder, and never user:// itself.
+	if not root_dir.begins_with("user://") or root_dir.trim_prefix("user://").strip_edges().is_empty() \
+			or not dir.begins_with(root_dir):
 		return
 	var d := DirAccess.open(dir)
 	if d == null:
@@ -492,7 +505,7 @@ func _draw_header() -> void:
 	S.spaced(self, Vector2(24, 33), "RONIN SAVE", 18, S.PAPER, 3.0)
 	var x := 24.0 + S.spaced_width("RONIN SAVE", 18, 3.0) + 18.0
 	S.text(self, Vector2(x, 33), "archive room / a demo of versioned saves for Godot 4", 14, S.PAPER_DIM)
-	S.text_right(self, size.x - 24, 33, "store %s   game %s reads schema v1-v%d" % [ROOT, GAME_VERSION, Expedition.VERSION], 13, S.PAPER_DIM)
+	S.text_right(self, size.x - 24, 33, "store %s   game %s reads schema v1-v%d" % [root_dir, GAME_VERSION, Expedition.VERSION], 13, S.PAPER_DIM)
 
 
 func _draw_play() -> void:
@@ -736,7 +749,7 @@ func _card_details() -> void:
 			(" (migrates to v%d on load)" % Expedition.VERSION) if info.needs_migration else ""])
 		k = _row(k, "RUN", meta.run_id if meta.run_id != "" else "-")
 		k = _row(k, "SUMMARY", _summary_text(meta.extra))
-	k = _row(k, "FILE", "%s   %s" % [info.path.trim_prefix(ROOT + "/"), _size(info.file_size)])
+	k = _row(k, "FILE", "%s   %s" % [info.path.trim_prefix(root_dir + "/"), _size(info.file_size)])
 	var of_backup := " (backup)" if info.meta_from_backup else ""
 	if info.raw_length > 0:
 		k = _row(k, "PAYLOAD", "%s, %s, %s (%s decoded)%s" % [RSaveContainer.encoding_name(info.encoding),
@@ -787,7 +800,7 @@ func _card_file() -> void:
 		bytes = FileAccess.get_file_as_bytes(path)
 		_file_cache[path] = bytes
 	var x := CARD.position.x + 24
-	S.text(self, Vector2(x, CARD.position.y + 78), S.fit(path.trim_prefix(ROOT + "/"), CARD.size.x - 48, 20), 20, S.INK, S.BOLD)
+	S.text(self, Vector2(x, CARD.position.y + 78), S.fit(path.trim_prefix(root_dir + "/"), CARD.size.x - 48, 20), 20, S.INK, S.BOLD)
 	S.text(self, Vector2(x, CARD.position.y + 100), "%d bytes on disk; the first 104 are the header" % bytes.size(), 13, S.INK_SOFT)
 	if bytes.size() < RSaveContainer.HEADER_SIZE:
 		S.text(self, Vector2(x, CARD.position.y + 140), "The file is shorter than a header.", 13, S.RED)
@@ -923,7 +936,7 @@ func _card_load() -> void:
 		return
 	var x := CARD.position.x + 24
 	if r.ok and not r.was_recovered():
-		_card_title("Loaded " + r.slot_id, "%s in %.1f ms" % [r.path.trim_prefix(ROOT + "/"), r.elapsed_usec / 1000.0])
+		_card_title("Loaded " + r.slot_id, "%s in %.1f ms" % [r.path.trim_prefix(root_dir + "/"), r.elapsed_usec / 1000.0])
 	elif r.ok:
 		_card_title("Recovered " + r.slot_id, "loaded from %s in %.1f ms" % [r.recovered_from, r.elapsed_usec / 1000.0])
 		S.stamp(self, Vector2(CARD.end.x - 120, _line_y(2)), "RESTORED", S.GREEN, 24, -6.0)

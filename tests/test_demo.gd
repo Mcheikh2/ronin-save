@@ -1,8 +1,10 @@
 extends "res://tests/test_case.gd"
-## The demo's sample archive (demo/seed_archive.gd): every state the archive room shows on screen is
-## a real result of the library, so these checks pin down what the screenshots claim.
+## The demo: its sample archive (demo/seed_archive.gd), whose every state the archive room shows is a
+## real result of the library, so these checks pin down what the screenshots claim; and the room itself,
+## driven by key and mouse events in the running scene tree.
 
 const Seed := preload("res://demo/seed_archive.gd")
+const Room := preload("res://demo/archive_room.gd")
 
 
 func _seeded() -> RSaveStore:
@@ -62,3 +64,105 @@ func test_the_tour_actions_give_the_results_on_screen() -> void:
 	ok(newer.attempts.size() == 1 and newer.quarantined.is_empty(), "a newer file is neither recovered nor moved aside")
 	var exported := store.export_json("chapter-1")
 	ok(exported.ok and exported.text.begins_with("{"), "chapter-1 exports as JSON")
+
+
+func test_keys_and_clicks_drive_the_room() -> void:
+	# The demo scene itself, in the running tree, driven by the key and mouse events that a player's
+	# keyboard and mouse send. Its archive lives in this test's folder.
+	var tree := Engine.get_main_loop() as SceneTree
+	var room: Control = (load("res://demo/main.tscn") as PackedScene).instantiate()
+	room.root_dir = dir.path_join("archive")
+	tree.root.add_child(room)
+	await tree.process_frame
+	ok(room.slots.size() == 8, "the room opens on the eight sample saves (got %d)" % room.slots.size())
+
+	var rng_before: int = room.state["rng"]["state"]
+	await _key(tree, KEY_W)
+	ok(room.state["rng"]["state"] != rng_before, "W walks the party")
+	var run_before := RoninSave.store.run_id
+	await _key(tree, KEY_R)
+	ok(RoninSave.store.run_id != run_before, "R starts a new expedition with a new run id")
+	await _key(tree, KEY_N)
+	ok(room.selected_id == "expedition-1", "N saves to a new slot and selects it (%s)" % room.selected_id)
+	await _key(tree, KEY_S)
+	var saved := RoninSave.store.slot_info("expedition-1")
+	ok(saved.meta != null and saved.meta.save_count == 2 and saved.has_backup, "S saves over the selected slot, keeping a backup")
+	await _key(tree, KEY_A)
+	var auto_id: String = room.selected_id
+	ok(auto_id.begins_with("autosave-"), "A writes an autosave and selects it (%s)" % auto_id)
+	await _key(tree, KEY_L)
+	ok(room.last_load != null and room.last_load.ok and room.last_load.slot_id == auto_id, "L continues from the newest autosave")
+
+	# Shelf order: beta-test, chapter-1, chapter-2, expedition-1, first-expedition, lantern-cave, then
+	# autosave-0 to autosave-2, three boxes to a row.
+	ok(await _click(tree, room, "chapter-1") and room.selected_id == "chapter-1", "a click on a box selects it (%s)" % room.selected_id)
+	var moves := [[KEY_RIGHT, "chapter-2"], [KEY_DOWN, "lantern-cave"], [KEY_UP, "chapter-2"], [KEY_LEFT, "chapter-1"],
+		[KEY_PAGEDOWN, "autosave-2"], [KEY_PAGEUP, "beta-test"]]
+	for m in moves:
+		await _key(tree, m[0])
+		ok(room.selected_id == m[1], "%s selects %s (got %s)" % [OS.get_keycode_string(m[0]), m[1], room.selected_id])
+
+	await _click(tree, room, "first-expedition")
+	await _key(tree, KEY_M)
+	ok(room.mode == Room.Mode.MIGRATION and room.report.ok and room.report.change_count() == 17, "M shows the dry run of the v1 save")
+	await _key(tree, KEY_ENTER)
+	ok(room.mode == Room.Mode.LOAD and room.last_load.ok and room.last_load.migrated_from == 1, "ENTER loads it, migrated from v1")
+	await _key(tree, KEY_I)
+	ok(room.mode == Room.Mode.FILE, "I shows the file record")
+	await _key(tree, KEY_I)
+	ok(room.mode == Room.Mode.DETAILS, "I again goes back to the details")
+	await _key(tree, KEY_J)
+	ok(room.mode == Room.Mode.EXPORT and FileAccess.file_exists(room.export_path), "J exports the slot as JSON")
+	await _key(tree, KEY_ESCAPE)
+	ok(room.mode == Room.Mode.DETAILS, "ESCAPE goes back to the details")
+
+	await _click(tree, room, "chapter-1")
+	await _key(tree, KEY_C)
+	ok(room.selected_id == "chapter-1-copy" and room.slots.size() == 10, "C copies the slot (%s)" % room.selected_id)
+	await _key(tree, KEY_DELETE)
+	ok(not FileAccess.file_exists(RoninSave.store.slot_path("chapter-1-copy")) and room.slots.size() == 9, "DELETE deletes it")
+
+	# Damage on purpose, then load: X damages the file and the backup restores it. SHIFT+X damages the
+	# backup too, and the autosave of the same run stands in.
+	await _click(tree, room, "expedition-1")
+	await _key(tree, KEY_X)
+	ok(RoninSave.store.slot_info("expedition-1").status != RSaveSlotInfo.Status.OK, "X damages the selected file")
+	await _click(tree, room, "expedition-1", true)
+	ok(room.last_load.ok and room.last_load.recovered_from == "backup", "a double-click loads it, restored from its backup (%s)" % room.last_load.recovered_from)
+	await _key(tree, KEY_X, true)
+	await _key(tree, KEY_ENTER)
+	ok(room.last_load.ok and room.last_load.recovered_from == auto_id, "with the backup damaged too, the autosave of the run stands in (%s)" % room.last_load.recovered_from)
+
+	await _key(tree, KEY_Z)
+	ok(room.slots.size() == 8 and room.restored.is_empty(), "Z resets the archive to the sample saves")
+	room.queue_free()
+	await tree.process_frame
+
+
+## Press and release a key, as the keyboard sends it, then let a frame pass.
+func _key(tree: SceneTree, keycode: int, shift: bool = false) -> void:
+	for pressed in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = keycode
+		e.physical_keycode = keycode
+		e.shift_pressed = shift
+		e.pressed = pressed
+		tree.root.push_input(e, true)
+	await tree.process_frame
+
+
+## Click (or double-click) the middle of a slot's box. False when the slot has no box on this page.
+func _click(tree: SceneTree, room: Control, id: String, double: bool = false) -> bool:
+	var box: Rect2 = room.box_rect_of(id)
+	if not box.has_area():
+		return false
+	for pressed in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = pressed
+		e.double_click = double and pressed
+		e.position = box.get_center()
+		e.global_position = box.get_center()
+		tree.root.push_input(e, true)
+	await tree.process_frame
+	return true

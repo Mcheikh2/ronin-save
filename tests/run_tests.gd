@@ -6,6 +6,8 @@
 ## with the number of failed tests (0 when everything passed).
 ## Pass "-- --only=<word>" to run only the tests whose suite or name contains the word, or
 ## "-- --suites=res://a.gd,res://b.gd" to run other suite files. Both skip writing tests/last-run.txt.
+## The run starts on the first frame, once the scene tree is running, so a test may add nodes to the
+## tree and await frames (the demo's input test does).
 extends SceneTree
 
 const SUITES: Array[String] = [
@@ -56,6 +58,10 @@ var _lines := PackedStringArray()
 
 func _initialize() -> void:
 	OS.add_logger(_trap)
+	_run.call_deferred()
+
+
+func _run() -> void:
 	var only := ""
 	var suites: Array[String] = SUITES.duplicate()
 	var partial := false
@@ -90,7 +96,7 @@ func _initialize() -> void:
 			DirAccess.make_dir_recursive_absolute(t.dir)
 			_trap.take()
 			var t0 := Time.get_ticks_usec()
-			t.call(name)
+			await t.call(name)
 			var ms := (Time.get_ticks_usec() - t0) / 1000.0
 			var engine_errors := _trap.take()
 			var problems := t.failures.duplicate()

@@ -37,7 +37,7 @@ The first release.
   limits.
 * **The demo:** the archive room, with slots, a migration from version 1, a damaged file restored from
   its backup and from an autosave, a refused newer save and the JSON export.
-* **Tests:** 58 tests in 9 suites, including fuzzers with recorded seeds and a test that kills a writing
+* **Tests:** 59 tests in 9 suites, including fuzzers with recorded seeds and a test that kills a writing
   Godot process.
 * **Benchmarks:** five game-shaped payloads and a value-kind benchmark. There is also a worst-case
   memory script for crafted files.
