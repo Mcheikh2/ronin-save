@@ -173,6 +173,7 @@ func test_killed_writer_process_always_leaves_a_loadable_save() -> void:
 	var outcomes := {}
 	var last := 0
 	var loaded_ok := 0
+	var longest_exit := 0
 	for round in KILL_ROUNDS:
 		var pid := OS.create_process(OS.get_executable_path(), args)
 		if not ok(pid > 0, "round %d: the writer process starts" % round):
@@ -184,11 +185,16 @@ func test_killed_writer_process_always_leaves_a_loadable_save() -> void:
 			waited += 20
 		OS.delay_msec(rng.randi_range(5, 300))
 		OS.kill(pid)
+		# A game restarts long after a crash. On Windows, OS.is_process_running() turns false as soon as
+		# OS.kill() returns, while the process ends a moment later and may still finish a rename. Loading
+		# in that moment races a writer that is still running (a probe of 150 rounds saw it 5 times). So
+		# wait until the writer's lock file can be deleted: then its files are all closed.
 		var gone := 0
-		while OS.is_process_running(pid) and gone < 5000:
-			OS.delay_msec(10)
-			gone += 10
-		ok(not OS.is_process_running(pid), "round %d: the writer stopped" % round)
+		while (OS.is_process_running(pid) or not _lock_released(target)) and gone < 5000:
+			OS.delay_msec(5)
+			gone += 5
+		longest_exit = maxi(longest_exit, gone)
+		ok(not OS.is_process_running(pid) and _lock_released(target), "round %d: the writer stopped" % round)
 		var r := store.load_slot("victim")
 		if ok(r.ok, "round %d: the slot loads after the kill (%s: %s)" % [round, r.error_name(), r.detail]):
 			loaded_ok += 1
@@ -198,7 +204,13 @@ func test_killed_writer_process_always_leaves_a_loadable_save() -> void:
 			last = n
 			var key := r.recovered_from if r.recovered_from != "" else "slot file"
 			outcomes[key] = int(outcomes.get(key, 0)) + 1
-	note("killed a writing Godot process %d times at random moments: %d loads succeeded, came from %s; last save counter %d" % [KILL_ROUNDS, loaded_ok, str(outcomes), last])
+	note("killed a writing Godot process %d times at random moments: %d loads succeeded, came from %s; last save counter %d; the slowest process to end released its files %d ms after the kill" % [KILL_ROUNDS, loaded_ok, str(outcomes), last, longest_exit])
+
+
+## True once the writer process no longer holds its lock file (the file is then deleted).
+func _lock_released(target: String) -> bool:
+	var lock := target.path_join("writer.lock")
+	return not FileAccess.file_exists(lock) or DirAccess.remove_absolute(lock) == OK
 
 
 ## The writer reports each finished save in a side file, so this test never opens the save files

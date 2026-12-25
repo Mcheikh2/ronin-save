@@ -11,6 +11,14 @@ func _initialize() -> void:
 	if dir == "":
 		quit(2)
 		return
+	# Held open for the whole life of this process. Windows refuses to delete a file that a process
+	# holds open, so the test knows this process is really gone, with every file operation finished,
+	# once it can delete the lock.
+	DirAccess.make_dir_recursive_absolute(dir)
+	var lock := FileAccess.open(dir.path_join("writer.lock"), FileAccess.WRITE)
+	if lock == null:
+		quit(3)
+		return
 	var store := RSaveStore.new(dir)
 	store.schema_version = 3
 	var rng := RandomNumberGenerator.new()

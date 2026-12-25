@@ -24,7 +24,10 @@ The data of a save is a `Dictionary`. It may hold these types at any depth:
 * the ten packed arrays.
 
 Every value comes back with its exact type, its dictionary key order and, for every float, its exact
-bits. Objects (and so Resources and Nodes), Callables, Signals, RIDs and Projections are refused with
+bits. The one exception comes from GDScript: a signaling NaN inside a vector, rect, transform, plane,
+quaternion, basis, AABB or Color comes back quiet, with the same payload.
+
+Objects (and so Resources and Nodes), Callables, Signals, RIDs and Projections are refused with
 `UNSUPPORTED_TYPE` and the path of the value (`data.player.weapon`). Saving them is the game's job: write
 the plain data they hold.
 

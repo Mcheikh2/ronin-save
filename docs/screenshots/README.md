@@ -1,0 +1,64 @@
+# Screenshots
+
+Every image here is a capture of the real program. Nothing is drawn, mocked or edited. All of them were
+made on 2026-12-25 with Godot 4.5.1 (official build) on Windows 11, and each PNG was opened and checked
+after capture.
+
+* **01 to 09** come from one windowed run of the demo, at 15:34. The capture tour
+  (`demo/capture_tour.gd`) calls the same methods that the demo's keys and buttons call, and saves each
+  frame with RoninCapture (`addons/ronin_capture/ronin_capture.gd`). Every state on screen is the
+  library's real result. The sample saves are demo data, written by `demo/seed_archive.gd`. A separate
+  test (`test_keys_and_clicks_drive_the_room`) drives the same screen with real key and mouse events.
+* **10 and 11** are terminal captures of real commands, made with the studio's `termshot` tool. It runs
+  the command and renders its actual output, exit code and capture time.
+
+## The images
+
+| File | What it shows |
+|---|---|
+| [01-shelf-and-details.png](01-shelf-and-details.png) | The archive room. Top left is the expedition in play. The shelf holds eight saves: five manual slots and the three-entry autosave ring, each with its title, day, playtime, schema version, size and thumbnail. `first-expedition` is a schema v1 file without a picture, `beta-test` was written by a newer game, and `lantern-cave` carries the red DAMAGED stamp because one byte of its payload was flipped on purpose. The record card on the right shows the details of `chapter-2`. |
+| [02-file-record.png](02-file-record.png) | The file record of `chapter-2.rsav`: its 104-byte header in hex with the fields highlighted, each field decoded (magic, container version, payload form and compression, schema, section lengths), both SHA-256 hashes marked as matching, and the metadata section. |
+| [03-migration-report.png](03-migration-report.png) | The dry run of the v1 save `first-expedition`: steps 1 to 2 and 2 to 3, each with its description, its time and every field it removed (-) or added (+), 17 changes in all. The migrated data matches the v3 schema, and nothing was written. |
+| [04-migrated-load.png](04-migrated-load.png) | `first-expedition` loaded. It was migrated from v1 to v3 in memory, the file on disk is unchanged, and the expedition of Ines Vale is now in play. |
+| [05-damaged-detected.png](05-damaged-detected.png) | The details of `lantern-cave`: its file fails the payload check (`PAYLOAD_CORRUPT`) and its backup passes. The label and picture come from the backup. |
+| [06-restored-from-backup.png](06-restored-from-backup.png) | `lantern-cave` loaded. The files tried, in order: the file (`PAYLOAD_CORRUPT`), then the backup (passes). The damaged file was moved to `quarantine/` and the backup was copied back, so the shelf shows the green RESTORED stamp. The player sees "Your latest save could not be read. The previous save of this slot was restored." |
+| [07-restored-from-autosave.png](07-restored-from-autosave.png) | `chapter-2` damaged on purpose, with no backup: the file fails, there is no `.bak`, and the newest autosave of the same run (`autosave-2`) passes. The demo game then saves the recovered state back under `chapter-2`. |
+| [08-newer-version-refused.png](08-newer-version-refused.png) | `beta-test`, written with schema 4 by game 2.0.0-beta, is refused with `NEWER_SCHEMA` because this game reads up to schema 3. It is not recovered, not moved aside and not changed. |
+| [09-json-export.png](09-json-export.png) | `chapter-1` exported as JSON: 108 lines in which ints, floats, `Vector2i`, `Color` and a typed `Dictionary[String, int]` keep their exact types and values. |
+| [10-tests.png](10-tests.png) | The full test suite: 59 passed, 0 failed, exit code 0. The notes show the counts and seeds of the fuzzers (50,000 mutated files, 10,000 resealed payloads, 240 compressed streams, 300 damaged slot folders), the 6,776 single-bit flips, the 40 stopped writes and the 8 killed writer processes. The `WARNING: Exponent too high` comes from Godot's own JSON parser on a hand-made hostile number; it is expected (SECURITY.md). |
+| [11-benchmark.png](11-benchmark.png) | The benchmark on five game-shaped payloads: encode and decode times of both forms, the size and speed of each compression mode, whole saves and loads through the store, and the slot listing. docs/BENCHMARKS.md explains the numbers. |
+
+## Commands
+
+The demo captures (01 to 09) were made from the project folder with one command. It needs a window,
+and it quits by itself after the last shot:
+
+```sh
+source "/e/MCHEIKH - WORKSPACE/ronin-apps/tools/env.sh"     # sets $GODOT_ISO and $RONIN_ROOT
+cd "$RONIN_ROOT/godot-addons/ronin-save"
+bash "$RONIN_ROOT/tools/mem-guard.sh" 3                       # waits for 3 GB of free memory (shared machine)
+bash "$GODOT_ISO" --path . --resolution 1600x900 -- --ronin-shots="E:/MCHEIKH - WORKSPACE/ronin-apps/godot-addons/ronin-save/docs/screenshots"
+```
+
+The terminal captures, run from the project folder:
+
+```sh
+# 10 (15:53)
+node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/10-tests.png --cwd . \
+  --title "Ronin Save - full test suite" --width 1500 --max-lines 95 \
+  -- bash '"$GODOT_ISO"' --headless --path . -s res://tests/run_tests.gd
+# 11 (15:10)
+node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/11-benchmark.png --cwd . \
+  --title "Ronin Save - benchmark" --width 1500 --max-lines 90 \
+  -- bash '"$GODOT_ISO"' --headless --path . -s res://tests/bench.gd
+```
+
+`$GODOT_ISO` is the studio's wrapper (`tools/godot-iso.sh`). It runs Godot 4.5.1 with its settings
+and `user://` kept inside the project, in `.godot-home/`. Outside the studio, use your own Godot 4.5
+binary in its place.
+
+Capture 11 ran at 15:10. After it, the library changed only in two doc comments (`limits.gd` and
+`codec.gd`; no code), and `tests/bench.gd` did not change. The later changes were to the demo (its
+folder became a variable for the input test), the test runner (it now waits for frames), the tests and
+the examples. Capture 10 is the last full test run before the release, on the same code as the release
+apart from documentation.

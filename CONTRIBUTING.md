@@ -14,8 +14,8 @@ godot --headless --path . --import        # registers the RSave* class names; ru
 godot --headless --path . -s res://tests/run_tests.gd
 ```
 
-The suite takes about 40 seconds. It prints one line per test, writes `tests/last-run.txt`, and exits
-with the number of failures. Run one suite with `-- --only=codec` (or `container`, `atomic`, `schema`,
+The suite took 37 to 81 seconds on the reference machine, depending on how busy its disk was. It prints
+one line per test, writes `tests/last-run.txt`, and exits with the number of failures. Run one suite with `-- --only=codec` (or `container`, `atomic`, `schema`,
 `migration`, `store`, `manager`, `demo`, `fuzz`). Open the project in the editor and press F5 to see the
 demo.
 
@@ -27,7 +27,8 @@ demo.
   `error_detail`.
 * **A test for every behaviour you add or fix.** Tests live in `tests/test_*.gd`, one suite per area.
   Each test method starts with `test_` and uses `ok`, `same` and `code` from `tests/test_case.gd`. Any
-  engine error during a test fails it.
+  engine error during a test fails it. A test may `await` frames of the running scene tree, as the
+  demo's input test does.
 * **Fixed seeds** for anything random, and print the seed and the count in a `note()`.
 * **Docs** in the same change: `docs/API.md` for a public API change, `ARCHITECTURE.md` for a format or
   flow change, `CHANGELOG.md` always.

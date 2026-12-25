@@ -191,7 +191,9 @@ Ronin Save therefore aims to be **exact and provably robust** on Godot 4.5.
 
 * **Decision:** `tests/run_tests.gd` is a small runner with no third-party framework. A `Logger`
   subclass (new in Godot 4.5) records engine errors during each test. A test fails if any appears,
-  unless the test declares them. The exit code is the number of failures.
+  unless the test declares them. The exit code is the number of failures. The run starts on the first
+  frame and awaits each test, so a test can drive a scene in the running tree; the demo's input test
+  does.
 * **Why:**
   * "Never prints an engine error on any input" is part of the contract and has to be tested.
   * GUT and GdUnit4 would be extra dependencies for a library that has none.
@@ -235,8 +237,26 @@ These Godot 4.5.1 behaviours were found while building and are handled or docume
 * Float literals below about 2.2e-308, such as `5e-324`, read as `0.0`. Tests build subnormals from
   their bits.
 * A `String` cannot hold NUL or a lone surrogate, so such text is refused with `UNSUPPORTED_TYPE`.
+* GDScript reads the float32 components of vectors, rects, transforms, planes, quaternions, bases,
+  AABBs and colors as 64-bit floats, and that conversion quiets a signaling NaN. So a signaling NaN
+  inside one of these types comes back quiet, with its payload kept: a probe turned `0x7f800001` into
+  `0x7fc00001` in both forms. Float scalars and packed float arrays keep every bit.
 * Godot's Deflate and gzip decoders print `Condition "err != 1"` for a bad stream. The payload hash is
   checked first, so only a crafted file with a valid hash reaches them.
 * Godot's JSON parser prints a warning for a number whose exponent is beyond +/-511.
 * `get_string_from_utf8` prints errors on invalid bytes, so the codec checks UTF-8 itself.
 * Windows refuses device names such as `CON.rsav`, so slot ids exclude them.
+
+### D25. The kill test waits until the killed process has released its files
+
+* **Decision:** the writer process of the kill test holds a lock file open for its whole life. After
+  `OS.kill()`, the test waits until it can delete that file, and only then loads.
+* **Why:** on Windows, `OS.is_process_running()` turns false as soon as `OS.kill()` returns, but the
+  process ends a moment later and can still finish a rename. A load in that moment races a writer that
+  is still running, which is not the situation the test is about: a game restarts long after a crash.
+  The test failed once in a full run with `IO_ERROR` (the slot file could not be opened). A probe of
+  150 kill rounds without the wait failed 5 loads the same way. Each time the folder held the `.bak`
+  and the `.tmp` but no slot file, so the writer had been renaming the slot file to `.bak`, and each
+  load succeeded 20 ms later. With the wait, 150 rounds failed none; every round had to wait, at most 35 ms.
+* **What it does not change:** the library. A load that meets a file another process is renaming fails
+  with `IO_ERROR` and moves nothing aside (ARCHITECTURE.md, "Threads and processes").

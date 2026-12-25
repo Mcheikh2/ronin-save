@@ -4,7 +4,10 @@ extends RefCounted
 ##
 ## Both forms round-trip every supported value exactly: the type of each value (int stays int,
 ## StringName stays StringName, a typed Array stays typed), the order of dictionary keys, and every bit of
-## every float (NaN payloads, -0.0, subnormals, infinities). Supported: null, bool, int, float, String,
+## every float (NaN payloads, -0.0, subnormals, infinities). One exception comes from GDScript itself: a
+## signaling NaN inside a vector, rect, transform, plane, quaternion, basis, AABB or Color is read as a
+## 64-bit float, which makes it quiet, so it comes back quiet with the same payload.
+## Supported: null, bool, int, float, String,
 ## StringName, NodePath, Vector2/2i/3/3i/4/4i, Rect2/2i, Transform2D, Plane, Quaternion, AABB, Basis,
 ## Transform3D, Color, Array (typed or not), Dictionary (typed or not), and the ten Packed arrays.
 ## Objects, Callables, Signals, RIDs and Projections are refused with the path of the value.

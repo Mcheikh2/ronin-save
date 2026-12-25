@@ -172,7 +172,7 @@ func test_resealed_compressed_garbage_fails_cleanly() -> void:
 			if mode == RSaveContainer.Compression.DEFLATE or mode == RSaveContainer.Compression.GZIP:
 				noisy += 1
 	allowed_engine_errors = noisy
-	note("fuzz: %d garbage compressed streams with valid checksums, all refused cleanly; for the %d Deflate/gzip ones Godot's own decoder reports an engine error (printing paused for those calls)" % [cases, noisy])
+	note("fuzz: %d garbage compressed streams with valid checksums (seed %d), all refused cleanly; for the %d Deflate/gzip ones Godot's own decoder reports an engine error (printing paused for those calls)" % [cases, SEED + 2, noisy])
 
 
 ## A file whose stored payload is replaced, with the payload length and both hashes fixed up.

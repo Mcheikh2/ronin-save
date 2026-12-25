@@ -166,8 +166,8 @@ rename would not be atomic. Between any two steps, one of these is on disk:
 * a complete, checked save under `path.bak`,
 * a complete `path.tmp`, which the next load or save finishes.
 
-The kill test starts a second Godot process that saves in a loop and kills it at random moments. Every
-load afterwards succeeded. The guarantee covers a crash or a kill, not a power cut: GDScript cannot call
+The kill test starts a second Godot process that saves in a loop and kills it at random moments. After
+each kill it waits until the process has released its files, then loads. Every load succeeded. The guarantee covers a crash or a kill, not a power cut: GDScript cannot call
 `fsync`.
 
 ## The recovery chain
@@ -218,9 +218,15 @@ decoding and migrating, the store checks the data against `store.schema`, an `RS
 does not match is refused with the path of each problem. `dry_run()` runs the steps, records the changes
 and checks the schema, but writes nothing. It returns an `RSaveMigrationReport`.
 
-## Threads
+## Threads and processes
 
 Everything runs on the calling thread. On the reference machine, a 1.1 MB campaign saves in about 105 ms
 and loads in about 128 ms (docs/BENCHMARKS.md). Nothing in this release has been tested from worker
 threads. A store keeps no state between calls except its settings, but two writes to the same slot at
 the same time would race on the file system.
+
+The same goes for two processes. A load can meet a slot in the middle of another process's rename and
+fail with `IO_ERROR` (could not open). The kill test saw exactly this when it loaded before a killed
+writer had really ended: on Windows, `OS.is_process_running()` turns false as soon as `OS.kill()`
+returns, and the process can still finish a rename after that. An `IO_ERROR` never moves a file aside.
+Use one store per save folder, in one process.
