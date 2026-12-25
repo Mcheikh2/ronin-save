@@ -8,9 +8,10 @@ Updated 2026-12-25. Status: **usable**. Version 0.1.0, tested on Windows 11 with
   codec in a binary and a JSON form, the `.rsav` container with two SHA-256 hashes, Zstandard by
   measurement, atomic writes, recovery, migrations with dry runs, schemas, limits and the `RoninSave`
   autoload with signals.
-* Tests: **59 passed, 0 failed** (`tests/last-run.txt`, 15:53), and again in fresh clones at 15:56
-  and 16:00. Four fuzzers with fixed seeds, every single-bit flip, writes stopped at every stage, a
-  writer process killed at random moments, and the demo driven by real key and mouse events.
+* Tests: **59 passed, 0 failed** (`tests/last-run.txt`, 15:53), and again in fresh clones
+  (`docs/VERIFICATION.md`), including the release commit (`builds/ronin-save/BUILD.txt`). Four fuzzers
+  with fixed seeds, every single-bit flip, writes stopped at every stage, a writer process killed at
+  random moments, and the demo driven by real key and mouse events.
 * The demo (the archive room) runs headless and windowed. 9 demo captures and 2 terminal captures are in
   `docs/screenshots/`.
 * Benchmarks are in `docs/BENCHMARKS.md`, and the worst cases of crafted files in `SECURITY.md`.

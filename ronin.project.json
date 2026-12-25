@@ -100,7 +100,7 @@
     { "metric": "list_slots, 20 slots and 3 autosaves of the empires-like campaign with 320x180 thumbnails", "value": "15.45 ms reading headers only; 33.55 ms also checking every payload hash", "method": "tests/bench.gd, median of 7 runs, as above", "date": "2026-12-25" },
     { "metric": "Decode 20,000 ints in the binary form: Array vs PackedInt64Array", "value": "13.99 ms vs 0.04 ms", "method": "tests/bench_value_kinds.gd: median of 7 runs after a warm-up; same machine and engine", "date": "2026-12-25" },
     { "metric": "Worst crafted file found at the default limits: peak memory and time of one load", "value": "+256 MB for one 33,000,000-character string (96 ms); slowest: 650,000 Transform3D values, 4,315 ms (+83 MB); an earlier run gave 2.9 s for that file", "method": "tests/worst_case_memory.gd: files with valid hashes, each loaded through RSaveStore.load_slot in a fresh Godot process; peak memory of that process; output in tests/worst-case-memory-last-run.txt", "date": "2026-12-25" },
-    { "metric": "Full test suite run time (59 tests)", "value": "33.9 s to 80.7 s in five timed full runs", "method": "Summary line of tests/run_tests.gd; the time followed the machine's disk load (docs/VERIFICATION.md)", "date": "2026-12-25" }
+    { "metric": "Full test suite run time (59 tests)", "value": "33.9 s to 80.7 s in the timed full runs listed in docs/VERIFICATION.md", "method": "Summary line of tests/run_tests.gd; the time followed the machine's disk load (docs/VERIFICATION.md, Run time)", "date": "2026-12-25" }
   ],
   "blockers": [],
   "next_milestones": [
