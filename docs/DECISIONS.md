@@ -4,7 +4,7 @@ This file records the design decisions, the alternatives considered and the reas
 made on 2026-12-25 while building 0.1.0, by the agent that built the project, working alone. D26 to D31
 were made the same day by the independent reviewer (verify agent, wave 2) while fixing the defects in
 VERIFICATION.md for 0.1.1; the reviewer also corrected D8, D10, D11, D13 and D23 where they no longer
-matched the code. D32 to D41 were made on 2026-12-26 by the wave-3 hygiene agent for 0.2.0 (VERIFICATION.md,
+matched the code. D32 to D42 were made on 2026-12-26 by the wave-3 hygiene agent for 0.2.0 (VERIFICATION.md,
 "Wave 3 improvements"). The newest are at the end.
 
 ## Prior art
@@ -441,3 +441,19 @@ These Godot 4.5.1 behaviours were found while building and are handled or docume
 * **Why:** the first version of D32 and D33 decoded the same metadata up to four times per entry, and
   `list_slots` over the benchmark's 23 entries became about 20% slower (headers only: 17.72 and 16.62 ms
   before, 20.83 and 20.54 ms after). The figures after this change are in VERIFICATION.md.
+
+### D42. The tests also run in an exported game; the export preset is committed (wave 3)
+
+* **Decision:** `export_presets.cfg` (one preset, "Windows Desktop", which also packs the test
+  fixtures and the notices the package test reads) is committed instead of git-ignored. The test and
+  measurement scripts work inside an export: a child process gets `--path` only when
+  `ProjectSettings.globalize_path("res://")` names a folder, and the reports in `tests/` are written only
+  then.
+* **Why:** the review's low issue "no exported game". Godot's export templates are now in the studio's
+  tools, and `tools/godot-export.sh` expects the preset in the project. In an export `res://` is the
+  `.pck`, so `globalize_path("res://")` is empty: Godot refused `--path ""` (the killed-writer test
+  failed in all 8 rounds), and a report written to `res://tests/` landed in the working folder (a run
+  from the repository folder replaced `tests/last-run.txt`). Nothing in `addons/ronin_save/` changed: the
+  library only writes under the folder the game gives it.
+* **Alternatives:** a separate test project for exports (more to keep in step), or leaving the scripts
+  as they were and running exports only from an empty folder (the killed-writer test still fails).

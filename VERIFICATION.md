@@ -179,3 +179,128 @@ deliberate, so a damaged entry is replaced first.
 
 The review worked in `scratch/` (git-ignored): the clones, the probe scripts, the capture run and the
 logs. It was deleted at the end; nothing here depends on it.
+
+## Wave 3 improvements (2026-12-26)
+
+By the wave-3 hygiene agent (Godot engineer, save-system engineer, release engineer, developer
+experience), on 2026-12-25 and 2026-12-26. It started from 0.1.1 (`d024805`, 61 tests) and made
+release **0.2.0**.
+
+* **Commits:** `c52552d` (library, tests, examples and docs of 0.2.0), `3c76c0e` and `2657e14` (the
+  tests and measurement scripts in an exported game, the export preset), and the docs commit that adds
+  this section (status, manifest, screenshots, roadmap). The 0.2.0 packages were built from that last
+  commit; the build and its checks are in `builds/ronin-save/BUILD.txt`.
+* **Environment:** as in the table above, plus Godot's official 4.5.1 Windows export templates, kept in
+  the studio's `tools/godot-export-templates/` and used through `tools/godot-export.sh`. Free memory was
+  17.7 to 23.8 GB at every `tools/mem-guard.sh 3` check (all "go"). Other agents were building at the
+  same time, so times vary from run to run.
+* **Method for "failed before":** each new test was run against 0.1.1, in a clone of `d024805` in the
+  git-ignored scratch folder with only the test files copied in.
+
+### Changes and why
+
+| # | Change | Why | Test: on 0.1.1, then on 0.2.0 |
+|---|---|---|---|
+| 1 | **A save over a lowered limit is kept.** A file over this version's `RSaveLimits` gives `OVER_LIMITS` (new code 26), not damage. The load stops there, moves nothing and recovers nothing older; `slot_info` and `list_slots` show `Status.OVER_LIMITS` and name the limit (`over_limit`); `copy_slot` and `export_json` refuse it with the same code; the autosave ring passes over it in its turn; the quarantine and its pruning never see it; `load_slot(id, with_limits)` loads it with the earlier limits. `TOO_LARGE` and `TOO_DEEP` left `RSaveError.DAMAGE`. Each new file records its payload's value count and nesting depth in its metadata, so the list can compare them with the limits without decoding the payload. Metadata is decoded with its own bounds (D32 to D34). | The medium issue of section 7: such a save made a load fall back to the older backup or autosave, was quarantined, and pruning later deleted it. | `tests/test_limits.gd`, 9 tests: each limit lowered below a real save, then load, list, copy, export and prune, plus a file written by 0.1.0. **0 passed, 9 failed** on 0.1.1 (for example "max_file_bytes: the load did not quietly go back to the older save (got OK from backup)" and "nothing was quarantined (.../quarantine/journey.rsav....damaged)"); **9 passed**. |
+| 2 | **Legacy importer.** `RSaveStore.import_legacy(slot_id, legacy_path, decode, info)` reads an old save file, runs the game's decoder on its bytes, validates and saves the result into a free slot (or the empty autosave ring), reads the slot back and compares it, and only then records the file's size and SHA-256 in `legacy_imports.json` (written atomically, with a backup). A second call gives `ALREADY_IMPORTED`, a slot in use `SLOT_IN_USE` (new codes 27 and 28); the old file is never changed. Example 05; a step-by-step guide in docs/ADOPTION.md for the game agents (D37). | The ten RONIN games move their own save files to Ronin Save next. | `tests/test_legacy.gd`, 10 tests: **0 passed, 10 failed** on 0.1.1 (the method does not exist there); **10 passed**. |
+| 3 | `LICENSE`, `THIRD_PARTY_NOTICES.md` and `README.md` inside `addons/ronin_save/` (D38). | A game copies only that folder. | `tests/test_package.gd`, 2 tests (the second checks that every place stating the version agrees): **0 passed, 2 failed** on 0.1.1; **2 passed**. |
+| 4 | A load reads a file it cannot open again, `read_retries` (3) times, `read_retry_delay_msec` (100) apart, before it moves on to the backup (D35). | Low issue: a transient `IO_ERROR` fell back to the older `.bak`. | `test_a_save_file_locked_for_a_moment_is_read_again_not_replaced_by_its_backup` (a PowerShell process holds the file locked for 1.5 s): **failed** on 0.1.1 ("the newest save was read once the lock was gone (OK, recovered from "backup")"); **passes** ("load_slot waited 1618 ms and read it", 17 reads). |
+| 5 | `RSaveSlotNames` refuses every name Microsoft lists as reserved, also with spaces before the dot (D36). | Low issue. | `test_every_reserved_windows_name_is_refused`: **failed** on 0.1.1 (17 names accepted, among them `com0`, `LPT0`, `com¹`, `con .txt`); **passes**. A probe on this Windows 11 (10.0.26300): Godot's own file layer refuses `com0` and `lpt0` ("a reserved Windows system pipe"); the superscript forms and the forms with spaces opened as ordinary files here, and are refused anyway because Microsoft documents them as reserved. |
+| 6 | The demo's DAMAGED and RESTORED stamps sit on the box's picture (D39). | Low issue: they hid the label's day, playtime and size. | `test_the_stamps_on_a_shelf_box_leave_its_label_readable` (it also checks that the old placement overlapped the label): on 0.1.1 the demo suite **does not load** (the geometry it checks does not exist there); **passes**. Captures 01 and 05 show the result. |
+| 7 | The tests and measurement scripts run in an exported game: the killed-writer test and `tests/worst_case_memory.gd` give their child process `--path` only when there is a project folder, and the four scripts that write a report into `res://tests/` write it only then. `export_presets.cfg` is committed (D42). | To test the library in an exported game (the low issue "no exported game"). In an export `res://` is the `.pck` and `ProjectSettings.globalize_path("res://")` is empty. | In a release export of `c52552d`: **84 passed, 1 failed**: the killed-writer test, "the slot loads after the kill (NOT_FOUND: no save in slot victim)" in all 8 rounds, because Godot refused `--path ""` ("Invalid project path specified"; the same writer started without `--path` saved 295 times in 8 s). In the export of `3c76c0e`: **85 passed**. Started from the repository folder, that export also replaced `tests/last-run.txt` and `tests/bench-last-run.txt` (restored from git); with `2657e14`, `git status` stayed clean after the suite, the examples, the demo and all three measurement scripts. |
+| 8 | `slot_info` decodes each file's metadata once (D41). | The first version of change 1 decoded it up to four times per entry. | Measurements below. |
+
+Also new, and documented in docs/API.md and CHANGELOG.md: `RSaveStore.LIBRARY_VERSION` (`"0.2.0"`),
+`AUTOSAVE_RING`, `LEGACY_LEDGER`, `legacy_imports()`, `RSaveCodec.nesting_depth()`,
+`RSaveContainer.head_checked`, `RSaveMeta.payload_values` and `payload_depth`. Nothing was removed or
+renamed, and no existing code number changed.
+
+### Commands and results
+
+All from the project folder (or the clone named), through `bash "$GODOT_ISO"`, unless noted.
+
+| Command | Result |
+|---|---|
+| full suite on `d024805` (0.1.1), 2026-12-25 23:33 | 61 passed, 0 failed |
+| the new suites on 0.1.1 (`-s res://tests/run_tests.gd -- --suites=...`) | as in the table above |
+| scratch limits probe, 0.1.1 and 0.2.0: each of the six limits lowered below a save that has a backup, then load, list and prune | 0.1.1: all six loaded "OK" **from the backup**, moved 1 file to the quarantine, listed OK, and the newer save was **gone** after pruning. 0.2.0: all six `OVER_LIMITS`, nothing recovered or moved, listed `OVER_LIMITS`, kept in its slot. |
+| `--headless --path . --import` | exit 0 (it wrote the `.uid` files of the new scripts) |
+| `--headless --path . -s res://tests/run_tests.gd` on `c52552d` (00:36) | **85 passed, 0 failed** (49.3 s), exit 0. First run before the manifest was patched: 84 passed, 1 failed (the package test caught the manifest still saying 0.1.1). |
+| the same on `3c76c0e` (00:50) and on `2657e14` (00:57) | **85 passed, 0 failed** (48.9 s and 43.7 s), exit 0; the second is `tests/last-run.txt`. The only engine message in every run is the expected `WARNING: Exponent too high`. |
+| `-s res://examples/01_save_and_load.gd` to `05_legacy_import.gd` | each exit 0. Example 05: "import: OK, slot slot-1", "old file unchanged: true", second import `ALREADY_IMPORTED`, "load_slot: OK, gold 120", the ledger entry with the file's SHA-256, and a junk file refused with `DECODE_FAILED` and no slot written. |
+| the demo, `--headless --path . --quit-after 90` (01:10) | exit 0, no engine messages |
+| fuzzers (in the full suite) | the 50,000-mutant, 10,000-resealed and 240-stream counts are identical to 0.1.1. The 300 slot folders give {own file 124, recovered 73, nothing 103} instead of {135, 68, 97}: the two new metadata keys shift the file layout that the seeded damage lands on. With the counts left out in a scratch copy, the old figures came back exactly. No wrong data in either. |
+| 0.1.1 reading 0.2.0 files (scratch: a slot, its backup and an autosave written by 0.2.0 in both forms, read by the 0.1.1 clone) | all loaded OK with the same data; the list shows OK with `backup_ok` true; exit 0. 0.2.0 still loads the 0.1.0 fixtures (migration tests). |
+| `tests/worst_case_memory.gd` (00:57) | same memory as SECURITY.md (+256, +162, +101, +83 MB); 89 ms, 1.96 s, 1.70 s, 3.03 s. The committed report was kept. |
+| `bash "$RONIN_ROOT/tools/godot-export.sh" <clean clone of 2657e14> "Windows Desktop" scratch/export/out/RoninSave.exe release` | exit 0 in 13 s: `RoninSave.exe` (96,725,504 bytes, Godot's official release template), `RoninSave.pck` (660,616 bytes), `RoninSave.console.exe`; the clone stayed clean |
+| `GODOT=scratch/export/out/RoninSave.exe RONIN_GODOT_HOME=scratch/export/.godot-home bash "$GODOT_ISO" --headless -s res://tests/run_tests.gd`, started from the repository folder | **85 passed, 0 failed** (59.3 s), exit 0. The killed-writer test killed the exported game's writer 8 times; all 8 loads succeeded (6 from the slot file, 2 from an unfinished write). The lock test waited 1620 ms. Capture `wave3-export-tests.png`. |
+| the exported game: examples 01 to 05, and the demo (`--headless --quit-after 300`) | each exit 0, the same output as from the editor binary, no engine messages; the demo seeded its archive (slots, backups, autosaves) |
+| the exported game: `tests/bench.gd` (00:54 and 01:00), `tests/bench_value_kinds.gd`, `tests/worst_case_memory.gd` | each exit 0; the benchmark figures are in docs/BENCHMARKS.md ("Inside an exported release build"). The memory script's load processes ran, but Godot's allocator count reads 0 in a release build (the script says it is filled in by debug builds only); load times 80 ms, 1.65 s, 1.47 s, 3.38 s. |
+| `git status --short` after the exported runs | empty |
+| windowed capture tour, 00:34, `bash "$RONIN_ROOT/tools/gpu-slot.sh" bash "$GODOT_ISO" --path . --resolution 1600x900 -- --ronin-shots=<docs/screenshots>` after `mem-guard.sh 3` | 9 frames in 9 s, exit 0, each opened (below) |
+| `node "$RONIN_ROOT/tools/termshot.mjs" ...` (commands in docs/screenshots/README.md) | three captures, exit 0, each opened |
+
+### Measurements
+
+**Listing.** `tests/bench.gd` (median of 7 runs per figure) was run four times on 0.1.1 and on the new
+code, alternately, one run at a time, on the shared machine. Rounds 1 and 2 ran before D41, rounds 3
+and 4 after it. `list_slots` of 20 slots and 3 autosaves, headers only / also checking every payload
+hash, in ms:
+
+| Round | 0.1.1 | new code |
+|---|---|---|
+| 1 (before D41) | 17.72 / 37.20 | 20.83 / 43.97 |
+| 2 (before D41) | 16.62 / 36.08 | 20.54 / 44.76 |
+| 3 (after D41) | 14.32 / 32.55 | 19.86 / 41.79 |
+| 4 (after D41) | 24.86 / 58.13 (an outlier) | 19.65 / 38.35 |
+
+A finer scratch measurement (`list_bench.gd`: the same 20 + 3 entries with thumbnails, median of 41
+calls, three alternating rounds) found the whole listing within noise (headers only: 13.44, 13.69 and
+15.23 ms on 0.1.1; 12.75, 14.80 and 15.45 ms on 0.2.0) and showed where the cost is: decoding one
+entry's metadata took 47 to 71 µs on 0.1.1 and 71 to 78 µs on 0.2.0 (two more keys), and one
+`slot_info` 435 to 573 µs and 503 to 525 µs. So 0.2.0 costs some tens of microseconds per entry; it
+was left there (open issues below).
+
+**Depth tracking in the codec.** Scratch `codec_bench.gd`, median of 41 runs, three alternating
+rounds, in ms:
+
+| Measure | 0.1.1 | 0.2.0 |
+|---|---|---|
+| 20,000 ints in an Array, encode | 13.36 / 11.55 / 12.12 | 18.04 / 11.48 / 11.29 |
+| the same, decode | 19.78 / 15.76 / 17.81 | 18.49 / 15.97 / 15.07 |
+| 3,000 Dictionaries of 3 ints, encode | 29.86 / 29.42 / 29.26 | 28.60 / 26.09 / 22.94 |
+| the same, decode | 47.47 / 47.27 / 46.84 | 46.12 / 46.31 / 40.96 |
+
+No measurable cost. Whole saves and loads in `tests/bench.gd` stayed within the noise over the four
+rounds (genesis-like world: save 105 to 133 ms on 0.1.1 and 131 to 138 ms on the new code, load 119 to
+153 and 132 to 150 ms). File sizes are unchanged apart from 0.1 KiB more on the factory-like (135.9 to
+136.0 KiB) and arena-like (3.0 to 3.1 KiB) files, the two new metadata keys. `tests/bench-last-run.txt`
+and docs/BENCHMARKS.md keep the builder's run of 0.1.0; the release-export runs were added to
+docs/BENCHMARKS.md.
+
+### Screenshots checked
+
+Every new or recaptured PNG was opened.
+
+| File | Real | Note |
+|---|---|---|
+| 01 to 09 | yes | recaptured at 00:34 on the 0.2.0 code; the same states as before. On the shelf the stamps sit on the pictures and the labels read in full ("day 12 0:50:40", "v3 4.6 KiB"); 09 is a 110-line export with `payload_values` 44 and `payload_depth` 2; 02 shows the 432-byte metadata. |
+| wave3-tests.png | yes | termshot of `tests/last-run.txt` (`2657e14`): 85 passed, 0 failed |
+| wave3-export-tests.png | yes | termshot of the exported suite's log: 85 passed, 0 failed |
+| wave3-legacy-import.png | yes | termshot of example 05, run live |
+
+### Still open
+
+| Severity | Issue |
+|---|---|
+| low | Files written before 0.2.0 record no value count or depth, so the slot list shows them as OK when only `max_values` or `max_depth` was lowered below them. A load then gives `OVER_LIMITS` and keeps them (tested with the 0.1.0 fixture). The byte limits are checked in the list for every file. |
+| low | An intact save (hashes match) that no longer passes the game's schema at the same schema version counts as damage (`SCHEMA_MISMATCH` is in `RSaveError.DAMAGE`), so it falls back and is quarantined the way saves over the limits were. Only a game that changes its schema without raising `schema_version` meets it. Found by reading the code during change 1; left to the maintainers. |
+| low | `list_slots` costs some tens of microseconds more per entry (the two metadata keys; measured above). |
+| low | A crafted thumbnail with valid hashes can make Godot's PNG decoder print errors (unchanged, documented). |
+| low | The JSON form accepts duplicate keys in a hand-edited document (unchanged). |
+| low | Windows 11 only, now in the editor binary and in a Windows release export: no Linux, macOS, Android, iOS or web run (on the web `user://` lives in the browser's storage, where the writer's renames were never tried), no debug export, no worker threads, the CI workflow never ran (it needs a remote: the user's call), no real game yet (the ten games adopt it next), the demo not played by a person. |
+
+### Scratch
+
+The work used `scratch/` (git-ignored): the 0.1.1 clone, the probes, the benchmark logs, the export
+clone and its runs. It was deleted at the end; the figures above are copied from it.

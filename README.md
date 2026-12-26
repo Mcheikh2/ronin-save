@@ -68,8 +68,10 @@ catches damage, not a determined player), and C# projects (C# was not tried).
 | **07** With no backup, the newest autosave of the same playthrough stands in, and the game saves it back under the slot's name. | **08** A save written by a newer game is refused with `NEWER_SCHEMA` and left exactly as it was. |
 | ![The JSON export of chapter 1](docs/screenshots/09-json-export.png) | ![The file record: the header in hex and every field decoded](docs/screenshots/02-file-record.png) |
 | **09** The JSON form: readable, and exact. Typed values are tagged, floats that plain JSON would change carry their bits. | **02** The file record: the 104-byte header in hex, each field decoded, both hashes checked. |
-| ![The full test suite: 59 passed, 0 failed](docs/screenshots/10-tests.png) | ![The benchmark on five game-shaped payloads](docs/screenshots/11-benchmark.png) |
-| **10** The test suite: 59 passed, 0 failed, with the fuzz counts and seeds. | **11** The benchmark (docs/BENCHMARKS.md). |
+| ![The full test suite of 0.2.0: 85 passed, 0 failed](docs/screenshots/wave3-tests.png) | ![The benchmark on five game-shaped payloads](docs/screenshots/11-benchmark.png) |
+| **Tests** The suite of 0.2.0: 85 passed, 0 failed, with the fuzz counts and seeds. The same suite inside a release export: [wave3-export-tests.png](docs/screenshots/wave3-export-tests.png). | **11** The benchmark (docs/BENCHMARKS.md). |
+| ![Example 05 importing a game's own save file](docs/screenshots/wave3-legacy-import.png) | |
+| **Import** Example 05 moves an old JSON save into a slot: imported once, the old file unchanged, a second call does nothing, a file the decoder refuses writes nothing. | |
 
 ## Install
 
@@ -178,8 +180,8 @@ godot --headless --path . -s res://tests/run_tests.gd
 ```
 
 The exit code is the number of failed tests, and the report goes to `tests/last-run.txt`. The last full
-run, on 2026-12-25 with Godot 4.5.1 on Windows 11, after the independent review's fixes: **61 passed,
-0 failed**. Among them:
+run, on 2026-12-26 with Godot 4.5.1 on Windows 11, for 0.2.0: **85 passed, 0 failed**. The same 85
+tests also pass inside a Windows release export of the project (below). Among them:
 
 * every type round-trips exactly in both forms, including 2,000 random float bit patterns, NaN payloads,
   -0.0 and subnormals;
@@ -191,18 +193,31 @@ run, on 2026-12-25 with Godot 4.5.1 on Windows 11, after the independent review'
   successes; 10,000 payloads mutated and resealed with valid hashes (seed 20261226); 240 compressed
   streams of garbage (seed 20261227); 300 slot folders with random damage and deletions
   (seed 20261228), none of which loaded wrong data;
+* every limit lowered below a real save, including a file written by 0.1.0: the save keeps its slot
+  through load, list, copy, export and pruning, and loads with the earlier limits;
+* legacy imports: once only, never over a slot in use, the old file unchanged, refused data never
+  written, a ledger that survives damage;
 * any engine error that a test does not expect fails it (a Godot 4.5 `Logger` catches them);
 * the demo's keys and clicks, sent as input events to the running scene.
 
+To run them inside an exported game, export with the committed preset and start the export through
+`tools/godot-iso.sh` (in the RONIN workspace):
+
+```sh
+bash "$RONIN_ROOT/tools/godot-export.sh" <a clean clone> "Windows Desktop" <out>/RoninSave.exe release
+GODOT=<out>/RoninSave.exe RONIN_GODOT_HOME=<scratch>/.godot-home bash "$GODOT_ISO" --headless -s res://tests/run_tests.gd
+```
+
 [docs/VERIFICATION.md](docs/VERIFICATION.md) lists every command that was run and its result.
 [VERIFICATION.md](VERIFICATION.md) is the independent review: what it reproduced, the seven defects it
-found and fixed, and what is still open.
+found and fixed, and what is still open; its last section records 0.2.0.
 
 ## Performance
 
 From `tests/bench.gd` on a Ryzen 9 7900X with the Godot 4.5.1 editor binary, which keeps Godot's debug
 features on (median of 7 runs; binary form with Zstandard; full tables and method in
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md)). Exported release builds were not measured. The payloads are
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md)). In two runs inside a Windows release export, every load was
+11 to 38% faster and the two largest payloads saved 9 to 34% faster (same page). The payloads are
 synthetic, shaped like the saves of the studio's games:
 
 | Payload | File | `save_slot` | `load_slot` |
@@ -222,8 +237,10 @@ bulk; plain Arrays and Dictionaries cost roughly 0.5 to 3 microseconds per eleme
 * **Windows 11:** tested. **Linux, macOS, Android, iOS and the web:** not tested. The library is plain
   GDScript and uses only Godot's file API, but the rename and file-system behaviour it relies on was
   checked on Windows only.
-* **Exported games:** not tested. Godot's export templates are not installed on the machine this was
-  built on, so no exported build was made.
+* **Exported games:** tested on Windows. The full suite (85 tests, including a writer process killed 8
+  times), the five examples and the demo (headless) ran inside a release export made with Godot's
+  official 4.5.1 template and the committed `export_presets.cfg`. No debug export, and no export for
+  another platform, was made.
 
 ## Limitations
 

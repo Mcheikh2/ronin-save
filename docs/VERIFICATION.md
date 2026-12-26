@@ -232,7 +232,9 @@ Only the line counts were checked again, not the behaviour described.
 * **Other systems.** Linux, macOS, Android, iOS and the web were not run. The writer's file operations
   (rename, remove, read-back) ran on Windows only.
 * **Exported games.** Export templates are not installed on this machine, so no exported build was made,
-  and the benchmarks ran on the editor binary only.
+  and the benchmarks ran on the editor binary only. *Later (2026-12-26, 0.2.0): the full suite, the
+  examples, the demo and the benchmarks ran inside a Windows release export; see
+  [../VERIFICATION.md](../VERIFICATION.md), "Wave 3 improvements", and BENCHMARKS.md.*
 * **Other engines.** Godot versions other than 4.5.1, double-precision builds, and C# were not tried.
 * **Threads.** Nothing was run from worker threads.
 * **Power loss.** GDScript cannot call `fsync`; a power cut was not simulated.

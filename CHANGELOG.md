@@ -67,6 +67,10 @@ optional or new, and no existing code number changed.
 * 85 tests (61 before): `test_limits.gd` (9), `test_legacy.gd` (10), `test_package.gd` (2), two store
   tests (reserved names; a file locked for a moment, Windows only) and a demo test (the stamps), and
   changed checks in the container tests (`OVER_LIMITS` in place of `TOO_LARGE`).
+* The suite, the examples and the measurement scripts also run inside an exported game:
+  `export_presets.cfg` ("Windows Desktop") is committed, the killed-writer test and
+  `worst_case_memory.gd` start their child process without `--path` there, and the reports in `tests/`
+  are written only from the project folder. All 85 tests pass in a Windows release export.
 
 ## [0.1.1] - 2026-12-25
 

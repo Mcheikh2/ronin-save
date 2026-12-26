@@ -1,11 +1,13 @@
 # Roadmap
 
-This list is a plan, not a promise. It is ordered by what users of 0.1.0 are most likely to need.
+This list is a plan, not a promise. It is ordered by what users of 0.2.0 are most likely to need.
+0.2.0 (2026-12-26) added the legacy importer and kept saves over lowered limits; see CHANGELOG.md.
 
-## Next (0.2)
+## Next (0.3)
 
-* **Adoption in the RONIN games.** Move one wave-1 game to Ronin Save as described in
-  docs/ADOPTION.md. Startup Wars or Agent Arena are the smallest. Fix whatever the real use shows.
+* **Adoption in the RONIN games.** Move the games to Ronin Save as described in docs/ADOPTION.md
+  ("Moving a game's own save files into Ronin Save", with `import_legacy`). Startup Wars or Agent Arena
+  are the smallest. Fix whatever the real use shows.
 * **Saving in the background.** Encode on the main thread, then compress and write on a
   `WorkerThreadPool` task, with one write per slot at a time. Nothing has been tested from threads yet.
 * **Faster JSON-form float encoding.** The encoder tries up to three texts per float. It could try the

@@ -8,7 +8,7 @@ first run is [docs/screenshots/11-benchmark.png](screenshots/11-benchmark.png).
 | | |
 |---|---|
 | Machine | AMD Ryzen 9 7900X (12 cores, 24 logical), Windows 11 Pro |
-| Engine | Godot 4.5.1-stable, the official editor binary (`Godot_v4.5.1-stable_win64_console.exe`, single precision), headless. The editor binary keeps Godot's debug features on. An exported release build, which turns them off, was not measured: export templates are not installed here. |
+| Engine | Godot 4.5.1-stable, the official editor binary (`Godot_v4.5.1-stable_win64_console.exe`, single precision), headless. The editor binary keeps Godot's debug features on. An exported release build, which turns them off, was not measured: export templates are not installed here. *Later (2026-12-26): two runs inside a Windows release export are at the end of this page.* |
 | Date | 2026-12-25, 15:10 and 15:11 local time |
 | Commands | `bash "$GODOT_ISO" --headless --path . -s res://tests/bench.gd` (46.4 s), then `-s res://tests/bench_value_kinds.gd` |
 | Method | Each time is the median of 7 runs after one warm-up run, measured with `Time.get_ticks_usec()` around the call. Sizes are in KiB (1,024 bytes). |
@@ -143,3 +143,32 @@ bash "$GODOT_ISO" --headless --path . -s res://tests/bench_value_kinds.gd
 
 Outside the RONIN workspace, use your own Godot 4.5 binary in place of `bash "$GODOT_ISO"`. The
 benchmark writes its slots under `user://ronin_save_bench` and deletes them at the end.
+
+## Inside an exported release build (added 2026-12-26, 0.2.0)
+
+`tests/bench.gd` also ran twice inside a Windows release export of the project, made with the
+committed `export_presets.cfg` ("Windows Desktop") and Godot's official 4.5.1 release template, on the
+0.2.0 code: at 00:54 and at 01:00 on 2026-12-26, started through `tools/godot-iso.sh`. Same machine,
+still shared with other agents' builds, so the noise described at the top applies. The editor-binary
+column is the 0.1.0 run above; in the editor binary, 0.2.0 saved and loaded within the noise of 0.1.1
+(VERIFICATION.md, "Wave 3 improvements"). Times in ms, median of 7 runs each:
+
+| Payload | Editor binary (above), save / load | Release export, run 1 | Release export, run 2 |
+|---|---|---|---|
+| genesis-like world | 127.27 / 140.53 | 116.10 / 113.67 | 105.96 / 100.36 |
+| empires-like campaign | 105.40 / 127.79 | 89.18 / 101.07 | 69.29 / 83.62 |
+| factory-like base | 64.20 / 85.46 | 62.34 / 61.98 | 63.78 / 67.43 |
+| startup-wars-like company | 15.92 / 6.15 | 15.15 / 4.86 | 14.66 / 3.84 |
+| arena-like profile | 13.54 / 2.36 | 11.84 / 1.77 | 15.05 / 2.09 |
+| `list_slots`, headers only / also every payload hash | 15.45 / 33.55 | 13.72 / 32.83 | 12.53 / 29.93 |
+
+In both runs every load was faster than in the editor binary, by 11 to 38%, and the two largest
+payloads also saved 9 to 34% faster; the other saves moved within the noise (from 13% faster to 11%
+slower). Sizes and compression ratios were the same, apart from 0.1 KiB more on the factory-like and
+arena-like files, which carry the two metadata keys 0.2.0 adds. A run inside an export does not write
+`tests/bench-last-run.txt`, so these figures are copied from the run logs. To repeat it:
+
+```sh
+bash "$RONIN_ROOT/tools/godot-export.sh" <a clean clone> "Windows Desktop" <out>/RoninSave.exe release
+GODOT=<out>/RoninSave.exe RONIN_GODOT_HOME=<scratch>/.godot-home bash "$GODOT_ISO" --headless -s res://tests/bench.gd
+```
