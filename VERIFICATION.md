@@ -188,9 +188,12 @@ release **0.2.0**.
 
 * **Commits:** `c52552d` (library, tests, examples and docs of 0.2.0), `3c76c0e` and `2657e14` (the
   tests and measurement scripts in an exported game, the export preset), `97bb034` (this section,
-  status, manifest, screenshots, roadmap) and the commit that corrects the build command (below). The
-  0.2.0 packages were built from that last commit; the build and its checks are in
-  `builds/ronin-save/BUILD.txt`.
+  status, manifest, screenshots, roadmap), `76384a2` (the corrected build command, below) and, after
+  the run was cut off, the commit that adds the subsection "Continuation" at the end of this section.
+  The 0.2.0 packages were built from that last commit; the build and its checks are in
+  `builds/ronin-save/BUILD.txt`. (Corrected in the continuation: this bullet first said the packages
+  were built from `76384a2`. They were, at 01:21, but only into `scratch/out020/`; the run was cut off
+  before they were copied, and `builds/ronin-save/` still held 0.1.1.)
 * **Environment:** as in the table above, plus Godot's official 4.5.1 Windows export templates, kept in
   the studio's `tools/godot-export-templates/` and used through `tools/godot-export.sh`. Free memory was
   17.7 to 23.8 GB at every `tools/mem-guard.sh 3` check (all "go"). Other agents were building at the
@@ -306,3 +309,62 @@ Every new or recaptured PNG was opened.
 
 The work used `scratch/` (git-ignored): the 0.1.1 clone, the probes, the benchmark logs, the export
 clone and its runs. It was deleted at the end; the figures above are copied from it.
+
+### Continuation (2026-12-26, 01:43 to about 02:40)
+
+The first run was cut off at about 01:15 and a second attempt was stopped at about 02:00; this is the
+same wave-3 hygiene agent continuing their work, not a new review.
+
+**What the stopped attempts left.** Commits up to `76384a2`, all described above. In `scratch/`, the
+0.2.0 zips built from `76384a2` at 01:21 (never copied to `builds/`, which still held 0.1.1). And,
+uncommitted, the second attempt's work on the migration guide: `docs/ADOPTION.md` with code blocks
+marked `<!-- guide-check -->`, step 6 rewritten (below) and a "Pitfalls" list, and a new script,
+`tests/check_adoption_guide.sh`. It had been stopped in the middle of a mutation test: one line of the
+guide still read `RSaveError.Code.ALREADY_IMPORTE` (a deliberate typo), and an untouched copy was in
+`scratch/c2/ADOPTION.md.keep`. `diff` showed that line as the only difference, and the copy was put
+back. The stale scratch was then deleted.
+
+**Changes and why.**
+
+| # | Change | Why | Test |
+|---|---|---|---|
+| C1 | Committed the second attempt's guide work after review: the guide's code for steps 2, 3, 4 and 6 is marked, and `tests/check_adoption_guide.sh` copies those blocks verbatim into the main scene of an empty project with the addon and the `RoninSave` autoload, then runs them on three old save files (one cut short) over two starts and over a lowered `max_values` (11 checks). | The ten games follow the guide literally, so its code must compile and do what the text says. | The real guide: **11 passed, 0 failed**, exit 0 (02:05, and 02:14 under termshot: `wave3-guide-check.png`). Three mutants, each in a copy under `scratch/` (never in the repository): `ALREADY_IMPORTE` (compile error), `to_dict()[0]` in the decoder (run-time error) and `TOO_LARGE` for `OVER_LIMITS` in `load_game` (wrong behaviour): each exit 1 ("FAIL  load_game loads it with limits_of_1_0() (OVER_LIMITS)" for the last). |
+| C2 | Step 6 of the guide: a save over a lowered limit is loaded with the earlier limits inside the function that makes the load (`load_game`), not in a handler of `RoninSave.failed` as the 0.2.0 text first said. | `failed` also carries the results of saves and copies. A probe (scratch project, the old handler connected to `failed`): `copy_slot("slot-1", "slot-9")` of a save over `max_values` emitted `OVER_LIMITS` with `slot_id` `slot-9`, and the old handler's `load_slot` loaded `slot-9`: `NOT_FOUND`. | The new `load_game` passes in the guide check (C1). |
+| C3 | Corrected the check script: guide code that does not compile now stops the check right after the import, and the run has `--quit-after 600`. | With the compile mutant, the main scene had no script and never quit: the first version waited for its 300-second time limit (exit 124, then exit 1). | Compile mutant before: exit 1 after 300 s. After: exit 1 in 18 s, with the parse error printed. |
+| C4 | `scratch/` and the check's work folder get an empty `.gdignore`; a new pitfall in the guide: one copy of the addon in a project. | At 02:10 the first full run of the suite in the working copy gave **83 passed, 2 failed**: `--import` had scanned two copies of `addons/ronin_save/` under `scratch/` (the stale unzipped 0.2.0 zip and the mutants' copies) and printed `Class "RSaveManager" hides a global script class`, so the `RoninSave` autoload failed to load. A game that unzips the release in a scratch folder inside its project meets the same. | After the stale scratch and the import cache (`.godot/`, git-ignored) were deleted and `scratch/.gdignore` was added: import clean, **85 passed, 0 failed** (below). |
+| C5 | CONTRIBUTING.md: the suites `limits`, `legacy` and `package` added to the `--only` list, "three engine messages" (it still said two), and the guide check. CI workflow (never run): example 05 and the guide check added. The guide's pitfall on `SCHEMA_MISMATCH` now says a file is quarantined only when an older save loads, as the code does. | Docs that disagreed with the code. | Read against `tests/run_tests.gd`, SECURITY.md and `store.gd` (`_quarantine_if_damaged` runs only after a fallback loads). |
+
+**Commands and results** (from the project folder, through `bash "$GODOT_ISO"`, TMP, TEMP and TMPDIR
+in `scratch/`):
+
+| Command | Result |
+|---|---|
+| `bash tests/check_adoption_guide.sh` (the guide restored), 02:05 | `guide check: 11 passed, 0 failed`, `check_adoption_guide: OK`, exit 0 in 7.6 s. The only engine messages are the guide's own two warnings for the cut `slot_2.json` (one per start). |
+| the three mutants and the real guide, in parallel copies, 02:08 | real: exit 0 in 19 s; compile: exit 1 in 18 s; run time: exit 1 in 19 s (5 checks failed, `SCRIPT ERROR: Out of bounds get index '0'`); behaviour: exit 1 in 18 s (10 passed, 1 failed) |
+| `--headless --path . --import`, then `-s res://tests/run_tests.gd`, 02:10 | **83 passed, 2 failed** (C4: the import had scanned the copies in `scratch/`) |
+| the same after C4, 02:12 | import exit 0 in 6 s, no engine messages; **85 passed, 0 failed** (57.8 s), exit 0; the only engine message is the expected `WARNING: Exponent too high`; the killed writer: 8 of 8 loads succeeded; the lock test waited 1632 ms and read the file. This is `tests/last-run.txt`. |
+| the probe of C2 | as in the table |
+| `node "$RONIN_ROOT/tools/termshot.mjs" ... -- bash tests/check_adoption_guide.sh`, 02:14 | exit 0; `docs/screenshots/wave3-guide-check.png`, opened: the real output, 11 passed |
+
+**The 0.2.0 release** was built from the commit that adds this subsection, from a clean clone, with
+the commands of `76384a2` (`git archive` of the commit). The clone's import, full suite, guide check,
+examples and demo, the comparison of both zips with the clone, and the install of the addon zip into an
+empty project (with the five examples run there) are recorded in
+`builds/ronin-save/BUILD.txt`, with the SHA-256 in `SHA256SUMS.txt`. The 0.1.1 zips were removed from
+`builds/ronin-save/` (BUILD.txt says how to rebuild them byte for byte).
+
+**Not changed, and why.** The six low issues of "Still open" above stay open:
+
+* Files written before 0.2.0 over a lowered `max_values` or `max_depth` list as OK. Listing them
+  correctly means decoding each such payload on every listing (a load of the genesis-like save in
+  docs/BENCHMARKS.md takes about 140 ms), and a load already keeps them (`OVER_LIMITS`). No RONIN game
+  has a file written before 0.2.0: none of the ten tracks `ronin_save` yet (`git ls-files`, 02:20),
+  so they all start with this release.
+* `SCHEMA_MISMATCH` at the same schema version counts as damage: changing what a load does with an
+  intact file that fails the game's own schema is a design choice for the maintainers. The guide's
+  pitfalls now tell the games to raise `schema_version` with every schema change.
+* The other four need the user (other systems, CI on a remote), or a parser of Godot's own (PNG, JSON).
+
+**Scratch.** `scratch/` (git-ignored) held the earlier attempts' clones, builds and logs, the
+mutants, the probe and the release build's clone. It was deleted at the end; the figures above are
+copied from it.

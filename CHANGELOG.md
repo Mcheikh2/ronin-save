@@ -55,6 +55,12 @@ optional or new, and no existing code number changed.
   valid before and are refused now: exactly these names.
 * Demo: the DAMAGED and RESTORED stamps on a shelf box sit on its picture, so the label stays readable;
   the shelf and the record card show `OVER_LIMITS`.
+* docs/ADOPTION.md, the migration guide for games: step 6 now loads a save over a lowered limit in the
+  function that makes the load (`load_game`), not in a `failed` handler, which also receives the
+  results of saves and copies (for a copy, `slot_id` is the destination). New "Pitfalls" list: schema
+  changes need a new `schema_version`, tests use their own folder, one copy of the addon in the
+  project, saving runs on the calling thread, `new_run()` only for a new game, and which calls emit
+  `failed`.
 
 ### Fixed
 
@@ -71,6 +77,11 @@ optional or new, and no existing code number changed.
   `export_presets.cfg` ("Windows Desktop") is committed, the killed-writer test and
   `worst_case_memory.gd` start their child process without `--path` there, and the reports in `tests/`
   are written only from the project folder. All 85 tests pass in a Windows release export.
+* `tests/check_adoption_guide.sh` compiles the code blocks of docs/ADOPTION.md marked `guide-check`
+  into the main scene of an empty project with the addon and the `RoninSave` autoload, and runs them on
+  three old save files (one cut short) over two starts, then over a lowered `max_values` (11 checks).
+  Guide code that does not compile stops it after the import. The CI workflow (never run) now runs it
+  and example 05.
 
 ## [0.1.1] - 2026-12-25
 

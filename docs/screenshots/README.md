@@ -34,6 +34,7 @@ captures) on 2026-12-26, and each PNG was opened and checked after capture.
 | [wave3-tests.png](wave3-tests.png) | The full suite of 0.2.0 at commit `2657e14` (00:57 on 2026-12-26), rendered from `tests/last-run.txt`: **85 passed, 0 failed**, exit code 0. New since 0.1.1: the nine `limits` tests (each limit lowered below a real save), the ten `legacy` tests, the two `package` tests, the reserved-name and locked-file store tests and the demo's stamp test. |
 | [wave3-export-tests.png](wave3-export-tests.png) | The same suite inside a Windows release export of `2657e14` (00:59), rendered from the run's log: **85 passed, 0 failed**. The killed-writer test killed the exported game's own writer process 8 times, and all 8 loads succeeded. |
 | [wave3-legacy-import.png](wave3-legacy-import.png) | Example 05, run for real at 01:02: an old JSON save is imported into `slot-1`, the old file is unchanged, a second import gives `ALREADY_IMPORTED`, the slot loads, the ledger names the file and its SHA-256, and a file the game's decoder refuses gives `DECODE_FAILED` and writes nothing. |
+| [wave3-guide-check.png](wave3-guide-check.png) | `tests/check_adoption_guide.sh`, run for real at 02:14 on 2026-12-26: the code blocks of docs/ADOPTION.md marked `guide-check` (the decoder, the import table and loop, `load_game` with the earlier limits) compiled into an empty project with the addon and the `RoninSave` autoload. Three old save files, one of them cut short: the first start imports two and refuses the cut one with the guide's own warning, the second start changes nothing, the old files keep their hashes, and a save over a lowered `max_values` loads through `load_game`. **11 passed, 0 failed**, exit code 0. |
 
 ## Commands
 
@@ -95,6 +96,11 @@ node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/wave3-export-tests.
 node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/wave3-legacy-import.png --cwd . \
   --title "Ronin Save 0.2.0 - importing a game's own save file" --width 1500 --max-lines 40 \
   -- bash '"$GODOT_ISO"' --headless --path . -s res://examples/05_legacy_import.gd
+# wave3-guide-check.png: the check of the migration guide's code, run by termshot (it makes its own
+# empty project in scratch/guide-check)
+node "$RONIN_ROOT/tools/termshot.mjs" --out docs/screenshots/wave3-guide-check.png --cwd . \
+  --title "Ronin Save 0.2.0: the code of docs/ADOPTION.md compiled and run in an empty project" --width 1300 \
+  -- bash tests/check_adoption_guide.sh
 ```
 
 The `scratch/` folder was deleted afterwards; [../VERIFICATION.md](../VERIFICATION.md) ("Wave 3

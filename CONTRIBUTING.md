@@ -16,13 +16,17 @@ godot --headless --path . -s res://tests/run_tests.gd
 
 The suite took 34 to 81 seconds on the reference machine, depending on how busy its disk was. It prints
 one line per test, writes `tests/last-run.txt`, and exits with the number of failures. Run one suite
-with `-- --only=codec` (or `container`, `atomic`, `schema`, `migration`, `store`, `manager`, `demo`,
-`fuzz`). Open the project in the editor and press F5 to see the demo.
+with `-- --only=codec` (or `container`, `atomic`, `schema`, `migration`, `store`, `limits`, `legacy`,
+`manager`, `demo`, `fuzz`, `package`). Open the project in the editor and press F5 to see the demo.
+
+A change to the code of docs/ADOPTION.md, "Moving a game's own save files into Ronin Save", also
+needs `bash tests/check_adoption_guide.sh`, which compiles and runs the guide's marked code blocks in an
+empty project with the addon (it uses `$GODOT`, or `godot` on the PATH).
 
 ## What a change needs
 
 * **Typed GDScript.** Give every variable and function a type, as the existing code does.
-* **No engine messages.** The library must not make Godot print errors on any input, apart from the two
+* **No engine messages.** The library must not make Godot print errors on any input, apart from the three
   engine messages listed in SECURITY.md. Report problems through `RSaveResult` or the codec's `error` and
   `error_detail`.
 * **A test for every behaviour you add or fix.** Tests live in `tests/test_*.gd`, one suite per area.

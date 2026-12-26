@@ -208,6 +208,10 @@ bash "$RONIN_ROOT/tools/godot-export.sh" <a clean clone> "Windows Desktop" <out>
 GODOT=<out>/RoninSave.exe RONIN_GODOT_HOME=<scratch>/.godot-home bash "$GODOT_ISO" --headless -s res://tests/run_tests.gd
 ```
 
+The code of the migration guide for games ([docs/ADOPTION.md](docs/ADOPTION.md)) has a check of its own:
+`bash tests/check_adoption_guide.sh` compiles the guide's marked code blocks into an empty project with
+the addon and runs them (11 checks; it uses `$GODOT`, or `godot` on the PATH).
+
 [docs/VERIFICATION.md](docs/VERIFICATION.md) lists every command that was run and its result.
 [VERIFICATION.md](VERIFICATION.md) is the independent review: what it reproduced, the seven defects it
 found and fixed, and what is still open; its last section records 0.2.0.

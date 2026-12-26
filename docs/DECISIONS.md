@@ -462,3 +462,40 @@ These Godot 4.5.1 behaviours were found while building and are handled or docume
   library only writes under the folder the game gives it.
 * **Alternatives:** a separate test project for exports (more to keep in step), or leaving the scripts
   as they were and running exports only from an empty folder (the killed-writer test still fails).
+
+### D43. The migration guide's code is compiled and run (wave 3, continuation)
+
+* **Decision:** the code blocks of docs/ADOPTION.md that a game copies (steps 2, 3, 4 and 6) are marked
+  `<!-- guide-check -->`, and `tests/check_adoption_guide.sh` copies them verbatim into the main scene of
+  an empty project with the addon and the `RoninSave` autoload, then runs them against old save files
+  (11 checks). Guide code that does not compile stops the check after the import; the run itself has
+  `--quit-after 600`. The check's work folder gets a `.gdignore`, because a second copy of the addon
+  inside a Godot project breaks that project's import.
+* **Why:** the ten RONIN games follow the guide literally, right after this release. Its code had
+  never been run as written: the 0.2.0 text of step 6 loaded a save over the limits from a handler of
+  `RoninSave.failed`, which also receives copies, whose `slot_id` is the destination (a probe loaded the
+  empty destination slot). Step 6 now does it inside the function that makes the load (`load_game`).
+* **Alternatives:** a GDScript test inside the suite with the guide's code pasted in (it would drift
+  from the text); no check (the text could break unseen).
+
+### D44. 0.2.0 is released from the final commit; the scratch build of 76384a2 is discarded (wave 3, continuation)
+
+* **Decision:** the release keeps the number 0.2.0 and is built from the commit that records the
+  continuation, not from `76384a2`.
+* **Why:** D-026 of the studio asks for a new number for every rebuilt package. No 0.2.0 package was
+  ever in `builds/ronin-save/` (the first run built one into `scratch/` at 01:21 and was cut off before
+  copying it; that folder held 0.1.1), so 0.2.0 is new there. Between `76384a2` and the release only
+  documentation, the guide check, CONTRIBUTING.md and the CI file changed: `addons/ronin_save/` is the
+  same.
+* **Alternatives:** 0.2.1 for the same library code (a second number for an addon that never shipped as
+  0.2.0).
+
+### D45. Two low issues stay open on purpose (wave 3, continuation)
+
+* **Files written before 0.2.0 list as OK over a lowered `max_values` or `max_depth`.** Listing them
+  correctly means decoding every such payload on every listing, and a load already keeps them
+  (`OVER_LIMITS`). No RONIN game has such a file: none had adopted the library before 0.2.0.
+* **An intact save that fails the game's schema at its own schema version counts as damage.** What a
+  load should do with it (fall back as now, or stop and keep it, as for `OVER_LIMITS`) changes recovery
+  for every game and is the maintainers' choice. The guide's pitfalls tell the games to raise
+  `schema_version` with every schema change, which avoids the case.

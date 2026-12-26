@@ -98,6 +98,7 @@ script prints `0.2.0` or later.
 In the script that starts the game (the main scene's `_ready`, or the boot autoload), before the first
 menu is shown:
 
+<!-- guide-check: ready -->
 ```gdscript
 RoninSave.configure("user://ronin_save", 1, GAME_VERSION)
 ```
@@ -136,6 +137,7 @@ Rules for the decoder:
 * If the old file is an older version of the game's format, upgrade it with the game's existing
   upgrade code inside the decoder, so the decoder always returns today's format.
 
+<!-- guide-check: script -->
 ```gdscript
 ## Reads a save written by this game before Ronin Save. Returns the state, or why it cannot be used.
 static func decode_legacy(bytes: PackedByteArray, path: String) -> Variant:
@@ -161,6 +163,7 @@ List the old files and the slot each one goes to. Manual slots keep their number
 `slot-1`); the old autosave goes to `RSaveStore.AUTOSAVE_RING`, the first entry of the autosave ring,
 which only works while the ring is empty, so this must run before the game writes its first autosave.
 
+<!-- guide-check: script -->
 ```gdscript
 const LEGACY := {
 	"user://saves/slot_1.json": "slot-1",
@@ -225,9 +228,11 @@ largest real save is anywhere near one of these, raise that limit in step 2
 a save over a lowered limit is kept and reported as `OVER_LIMITS` rather than lost, but the player
 cannot load it with the new limits.
 
-When a later update must lower a limit, keep the earlier limits in the game, and when a load fails with
-`OVER_LIMITS`, show `r.message` and, if the player agrees, load it once with the earlier ones:
+When a later update must lower a limit, keep the earlier limits in the game and load every slot through
+one function that handles `OVER_LIMITS` where the load is made. Do not do it in a `failed` handler:
+`failed` also reports saves and copies, and for a copy `r.slot_id` is the destination slot.
 
+<!-- guide-check: script -->
 ```gdscript
 ## The limits of game version 1.0, kept so that saves written under them still load.
 static func limits_of_1_0() -> RSaveLimits:
@@ -235,12 +240,23 @@ static func limits_of_1_0() -> RSaveLimits:
 	l.max_values = 2_000_000
 	return l
 
-func _on_save_failed(r: RSaveResult) -> void:   # connected to RoninSave.failed
+
+## Load a slot. A save over this version's limits is not damaged: it stays in its slot (OVER_LIMITS)
+## and loads with the limits it was written under.
+func load_game(slot_id: String) -> RSaveResult:
+	var r := RoninSave.load_slot(slot_id)
 	if r.error == RSaveError.Code.OVER_LIMITS:
-		# r.over_limit names the limit ("max_values"...); r.meta has the save's title and playtime.
-		# After the player agrees:
-		var again := RoninSave.load_slot(r.slot_id, limits_of_1_0())
+		# r.over_limit names the limit ("max_values"...), r.meta has the save's title and playtime.
+		# To ask the player first, ask here and return r if they say no.
+		r = RoninSave.load_slot(slot_id, limits_of_1_0())
+	return r
 ```
+
+* `RoninSave.load_autosave(limits_of_1_0())` does the same for the autosave ring.
+* The first load emits `failed` with `OVER_LIMITS`: a `failed` handler that shows notices can skip that
+  code, which `load_game` handles.
+* Until the game makes the loaded data fit the new limits, saving it again fails with `TOO_LARGE` or
+  `TOO_DEEP` and writes nothing; the save on disk stays as it is.
 
 **Check:** the game's largest test save loads with the limits the game sets.
 
@@ -263,6 +279,33 @@ Copy one or more real old save files into the game's `tests/fixtures/legacy/` an
 
 In the game's docs, write which old path goes to which slot, where the decoder is, the test results,
 and the Ronin Save version (`RSaveStore.LIBRARY_VERSION`).
+
+### Pitfalls
+
+* **Every change to the schema needs a new `schema_version` and a migration step**, a tighter `check()`
+  rule or range included. A save whose hashes match but whose data fails the schema of its own version
+  counts as damaged (`SCHEMA_MISMATCH`): a load falls back to the backup or an autosave and, when one
+  of them loads, moves the file to the quarantine, which keeps only the 8 newest.
+* **Tests use their own folder:** `RSaveStore.new("user://test_<name>")` in the test, never
+  `user://ronin_save`, where the player's saves are.
+* **One copy of the addon in the project.** A second copy of `addons/ronin_save/` anywhere under the
+  game's folder (an unzipped release in a scratch folder, an old copy) makes the import print
+  `Class "RSaveManager" hides a global script class`, and the `RoninSave` autoload then fails to load.
+  Unzip the release only at the top of the game's folder (step 1); put any other copy outside that
+  folder, or put an empty file named `.gdignore` in the folder that holds the copy (Godot skips that
+  folder and everything in it).
+* **Saving runs on the calling thread:** a few milliseconds for a small save, about 100 to 150 ms for a
+  world of several megabytes (docs/BENCHMARKS.md). Autosave on events or with `autosave_interval_sec`,
+  not every frame.
+* **`RoninSave.new_run()` is for a new game only.** A load adopts the run id of the save, so autosaves
+  made after it stand in for that slot; a new run id after a load would cut them off.
+* **`RoninSave.failed` reports saves, loads, copies and imports of JSON exports.** `import_legacy` emits
+  no signal: step 4 emits `slots_changed` itself.
+
+`tests/check_adoption_guide.sh` in this repository compiles the code blocks marked
+`<!-- guide-check -->` above into the main scene of an empty project with the addon and the `RoninSave`
+autoload, the way a game uses them, and runs them: three old files (one of them cut short), two
+starts, the old files' hashes, and a load over a lowered limit through `load_game`.
 
 ## Ronin: Agent Arena
 

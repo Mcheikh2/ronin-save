@@ -19,12 +19,15 @@ low ones (VERIFICATION.md, "Wave 3 improvements").
 * For the ten RONIN games: `RSaveStore.import_legacy` moves a save file the game wrote with its own
   code into a slot, through the game's own decoder, once, read back and compared before it is recorded,
   and never changes the old file. docs/ADOPTION.md has the step-by-step guide ("Moving a game's own save
-  files into Ronin Save"); `examples/05_legacy_import.gd` shows it.
+  files into Ronin Save", with a list of pitfalls); `examples/05_legacy_import.gd` shows it.
+  `tests/check_adoption_guide.sh` compiles the guide's code into an empty project with the addon and
+  runs it (11 checks pass); three deliberately broken copies of the guide each make it fail.
 * `addons/ronin_save/` carries LICENSE, THIRD_PARTY_NOTICES.md and README.md, so a game that copies
   only that folder keeps them.
 * The public API is compatible with 0.1.x (additions only). The file format did not change, and 0.1.1
   reads the files 0.2.0 writes (checked).
-* Tests: **85 passed, 0 failed** (`tests/last-run.txt`, 2026-12-26 00:57), and the same 85 inside a
+* Tests: **85 passed, 0 failed** (`tests/last-run.txt`, 2026-12-26 02:12), the guide check 11 of 11,
+  and (at 00:59, on `2657e14`) the same 85 inside a
   Windows release export (made with the committed `export_presets.cfg`), where the five examples and the
   demo also ran.
 * Benchmarks: docs/BENCHMARKS.md, now with two runs inside the release export (every load 11 to 38%
