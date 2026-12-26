@@ -187,9 +187,10 @@ experience), on 2026-12-25 and 2026-12-26. It started from 0.1.1 (`d024805`, 61 
 release **0.2.0**.
 
 * **Commits:** `c52552d` (library, tests, examples and docs of 0.2.0), `3c76c0e` and `2657e14` (the
-  tests and measurement scripts in an exported game, the export preset), and the docs commit that adds
-  this section (status, manifest, screenshots, roadmap). The 0.2.0 packages were built from that last
-  commit; the build and its checks are in `builds/ronin-save/BUILD.txt`.
+  tests and measurement scripts in an exported game, the export preset), `97bb034` (this section,
+  status, manifest, screenshots, roadmap) and the commit that corrects the build command (below). The
+  0.2.0 packages were built from that last commit; the build and its checks are in
+  `builds/ronin-save/BUILD.txt`.
 * **Environment:** as in the table above, plus Godot's official 4.5.1 Windows export templates, kept in
   the studio's `tools/godot-export-templates/` and used through `tools/godot-export.sh`. Free memory was
   17.7 to 23.8 GB at every `tools/mem-guard.sh 3` check (all "go"). Other agents were building at the
@@ -239,6 +240,7 @@ All from the project folder (or the clone named), through `bash "$GODOT_ISO"`, u
 | `git status --short` after the exported runs | empty |
 | windowed capture tour, 00:34, `bash "$RONIN_ROOT/tools/gpu-slot.sh" bash "$GODOT_ISO" --path . --resolution 1600x900 -- --ronin-shots=<docs/screenshots>` after `mem-guard.sh 3` | 9 frames in 9 s, exit 0, each opened (below) |
 | `node "$RONIN_ROOT/tools/termshot.mjs" ...` (commands in docs/screenshots/README.md) | three captures, exit 0, each opened |
+| first release build, from a clean clone of `97bb034` (01:14): `git archive --format=zip --prefix=addons/ronin_save/ -o <zip> HEAD:addons/ronin_save`, then the clone's import, suite (85 passed, 0 failed, 52.3 s), examples and demo, and `diff -r` of both zips against the clone | the source zip matched the clone, but the addon zip did not: its 37 files had CRLF line endings (`diff -r`: 9,617 lines; `cmp` of its LICENSE: "differ: byte 12, line 1"). An archive of a tree does not read the repository's `.gitattributes` (`eol=lf`), and git here has `core.autocrlf=true`. The zip was not published; the build command became `git archive --format=zip -o <zip> HEAD addons/ronin_save` (D40), and the release was rebuilt from the corrected commit (`builds/ronin-save/BUILD.txt`). |
 
 ### Measurements
 

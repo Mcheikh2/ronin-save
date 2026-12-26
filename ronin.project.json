@@ -72,7 +72,7 @@
   "build": {
     "ran": true,
     "ok": true,
-    "command": "From a clean clone of the final commit: git archive --format=zip --prefix=addons/ronin_save/ -o ../../builds/ronin-save/ronin-save-addon-0.2.0.zip HEAD:addons/ronin_save and git archive --format=zip --prefix=ronin-save-0.2.0/ -o ../../builds/ronin-save/ronin-save-0.2.0-source.zip HEAD (a GDScript addon has no compile step; see builds/ronin-save/BUILD.txt for the commit, the checks and the install from a scratch folder)",
+    "command": "From a clean clone of the final commit: git archive --format=zip -o \"$RONIN_ROOT/builds/ronin-save/ronin-save-addon-0.2.0.zip\" HEAD addons/ronin_save and git archive --format=zip --prefix=ronin-save-0.2.0/ -o \"$RONIN_ROOT/builds/ronin-save/ronin-save-0.2.0-source.zip\" HEAD. Both archive the commit, so the repository's .gitattributes keep the LF line endings (an archive of the tree HEAD:addons/ronin_save came out with CRLF under core.autocrlf=true). A GDScript addon has no compile step; builds/ronin-save/BUILD.txt has the commit, the checks and the install into an empty project",
     "artifact": "builds/ronin-save/ronin-save-addon-0.2.0.zip (also ronin-save-0.2.0-source.zip)",
     "date": "2026-12-26"
   },

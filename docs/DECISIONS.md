@@ -433,6 +433,11 @@ These Godot 4.5.1 behaviours were found while building and are handled or docume
   files. `RSaveStore.LIBRARY_VERSION` states the version in code. The 0.1.1 zips were removed from
   `builds/ronin-save/`, since every rebuilt package gets a new version (studio decision D-026);
   `git archive` at `d024805` rebuilds them.
+* **Build:** the addon zip is `git archive --format=zip -o <zip> HEAD addons/ronin_save`, an archive
+  of the commit limited to the folder. The first 0.2.0 build archived the tree
+  `HEAD:addons/ronin_save` instead; git then does not read the repository's `.gitattributes`
+  (`eol=lf`), and with this machine's `core.autocrlf=true` all 37 files came out with CRLF line
+  endings. The build's comparison with the clean clone caught it, and that zip was never published.
 
 ### D41. A slot-list entry decodes each file's metadata once (wave 3)
 
